@@ -1,2 +1,3 @@
-See http://mobileterminal.googlecode.com for help, latest binaries, and
-outstanding bugs.
+This is the home of MobileTerminal, a terminal emulator application for the iPhone. MobileTerminal is NOT an SSH client, nor Telnet for that matter. It can however be used to execute a console ssh-client application.
+
+MobileTerminal can be obtained from https://aalx0451.github.io/nix-aalx-repo Cydia repository or from GitHub Releases.
