@@ -501,6 +501,7 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
         char buf[16384];
         int fd = _masterFd;
         int wfd = _wakePipe[0];
+        BOOL syncPending = NO;
 
         while (!_closed && fd >= 0) {
             struct pollfd fds[2];
@@ -516,12 +517,23 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
                 nfds++;
             }
 
-            int pr = poll(fds, nfds, 200);
+            int pr = poll(fds, nfds, syncPending ? 50 : 200);
             if (pr < 0) {
                 if (errno == EINTR) continue;
                 break;
             }
-            if (pr == 0) continue;
+            if (pr == 0) {
+                if (syncPending) {
+                    vt_term_lock(_vt);
+                    bool sync = vt_term_sync_output(_vt);
+                    vt_term_unlock(_vt);
+                    if (!sync) {
+                        syncPending = NO;
+                        [self scheduleRedraw];
+                    }
+                }
+                continue;
+            }
             if (nfds > 1 && (fds[1].revents & (POLLIN | POLLHUP | POLLERR))) break;
             if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
                 ssize_t n = read(fd, buf, sizeof(buf));
@@ -531,7 +543,12 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
                     vt_term_feed(_vt, buf, (size_t)n);
                     bool sync = vt_term_sync_output(_vt);
                     vt_term_unlock(_vt);
-                    if (!sync) [self scheduleRedraw];
+                    if (sync) {
+                        syncPending = YES;
+                    } else {
+                        syncPending = NO;
+                        [self scheduleRedraw];
+                    }
                 } else if (n < 0 && errno == EINTR) {
                     continue;
                 } else {
@@ -654,6 +671,9 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
 
     vt_term_lock(_vt);
     vt_term_resize(_vt, cols, rows);
+    if (cols > 0 && rows > 0 && pxW > 0 && pxH > 0) {
+        vt_term_set_cell_pixels(_vt, pxW / cols, pxH / rows);
+    }
     vt_term_unlock(_vt);
 
     if (_masterFd >= 0) {
@@ -710,6 +730,25 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
     size_t len = vt_term_encode_mouse(_vt, ev, button, col, row, mods, buf, sizeof(buf));
     vt_term_unlock(_vt);
     if (len > 0) [self writeBytes:buf length:len];
+}
+
+- (void)sendFocusEvent:(BOOL)focused {
+    vt_term_lock(_vt);
+    bool report = vt_term_focus_reporting(_vt);
+    vt_term_unlock(_vt);
+    if (report) {
+        [self writeBytes:(focused ? "\x1b[I" : "\x1b[O") length:3];
+    }
+}
+
+- (NSString *)linkURIAtId:(uint16_t)linkId {
+    if (linkId == 0) return nil;
+    NSString *uri = nil;
+    vt_term_lock(_vt);
+    const char *raw = vt_term_link_uri(_vt, linkId);
+    if (raw && raw[0]) uri = [NSString stringWithUTF8String:raw];
+    vt_term_unlock(_vt);
+    return uri;
 }
 
 - (void)setScrollbackMax:(int)scrollbackMax {
@@ -897,7 +936,7 @@ static size_t b64_encode(const uint8_t *src, size_t len, char *dst) {
         if (blen > 0) {
             CFStringAppendCharacters((__bridge CFMutableStringRef)lineStr, buf, blen);
         }
-        if (r < endRow && !wrapped) {
+        if (!wrapped) {
             NSRange rng = [lineStr rangeOfCharacterFromSet:
                 [[NSCharacterSet whitespaceCharacterSet] invertedSet] options:NSBackwardsSearch];
             if (rng.location == NSNotFound) [lineStr setString:@""];
@@ -910,12 +949,18 @@ static size_t b64_encode(const uint8_t *src, size_t len, char *dst) {
     return result;
 }
 
+static NSString *TrimTrailingNewlines(NSString *s) {
+    NSUInteger len = [s length];
+    while (len > 0 && [s characterAtIndex:len - 1] == '\n') len--;
+    return (len < [s length]) ? [s substringToIndex:len] : s;
+}
+
 - (NSString *)extractScreenText {
     vt_term_lock(_vt);
     int rows = vt_term_rows(_vt);
     int cols = vt_term_cols(_vt);
     vt_term_unlock(_vt);
-    return [self extractPlainTextFromRow:0 col:0 toRow:rows - 1 col:cols - 1];
+    return TrimTrailingNewlines([self extractPlainTextFromRow:0 col:0 toRow:rows - 1 col:cols - 1]);
 }
 
 - (NSString *)extractAllText {
@@ -924,7 +969,7 @@ static size_t b64_encode(const uint8_t *src, size_t len, char *dst) {
     int rows = vt_term_rows(_vt);
     int cols = vt_term_cols(_vt);
     vt_term_unlock(_vt);
-    return [self extractPlainTextFromRow:-sb col:0 toRow:rows - 1 col:cols - 1];
+    return TrimTrailingNewlines([self extractPlainTextFromRow:-sb col:0 toRow:rows - 1 col:cols - 1]);
 }
 
 @end

@@ -59,6 +59,8 @@ requestClipboardReadForSelection:(char)selection
 - (void)sendPasteString:(NSString *)str;
 - (void)sendKey:(vt_key_t)key mods:(unsigned)mods;
 - (void)sendMouseEvent:(vt_mouse_event_t)ev button:(int)button col:(int)col row:(int)row mods:(unsigned)mods;
+- (void)sendFocusEvent:(BOOL)focused;
+- (NSString *)linkURIAtId:(uint16_t)linkId;
 - (void)setScrollbackMax:(int)scrollbackMax;
 - (NSString *)extractPlainTextFromRow:(int)startRow col:(int)startCol
                                 toRow:(int)endRow col:(int)endCol;

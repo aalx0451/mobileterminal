@@ -91,6 +91,7 @@ static NSData *CreateSilentWavData(void) {
     _bgTask = [application beginBackgroundTaskWithExpirationHandler:^{
         [self endBgTask];
     }];
+    [_root setApplicationFocused:NO];
     [self startSilentAudio];
 }
 
@@ -104,6 +105,7 @@ static NSData *CreateSilentWavData(void) {
     [self stopSilentAudio];
     [self endBgTask];
     [_root refreshActiveView];
+    [_root setApplicationFocused:YES];
 }
 
 - (void)applicationWillTerminate:(UIApplication *)application {
