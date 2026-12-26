@@ -1,245 +1,383 @@
-//
-// Settings.m
-// Terminal
-
 #import "Settings.h"
+#import "Themes.h"
+#import <CoreText/CoreText.h>
+#import <UIKit/UIKit.h>
+#include <fcntl.h>
+#include <unistd.h>
 
-#import <Foundation/NSUserDefaults.h>
+NSString *const kMobileTermBaseDir    = @"/var/mobileterm";
+NSString *const kMobileTermConfigPath = @"/var/mobileterm/config.json";
+NSString *const kMobileTermFontsDir   = @"/var/mobileterm/fonts";
+NSString *const kMobileTermKeysPath   = @"/var/mobileterm/keys.json";
+NSString *const kMobileTermSocketPath = @"/var/mobileterm/control.sock";
 
-#import "ColorMap.h"
-#import "Constants.h"
-#import "Menu.h"
-#import "MobileTerminal.h"
+NSString *const kAppSettingsDidReloadNotification = @"AppSettingsDidReloadNotification";
 
+static NSString *const kFallbackBaseDir = @"/var/mobile/Library/MobileTerminal";
 
-@implementation TerminalConfig
+static NSMutableSet *gRegisteredFontURLs = nil;
+static NSArray *gCachedMonoFonts = nil;
 
-@synthesize autosize;
-@synthesize width;
-@synthesize font;
-@synthesize fontSize;
-@synthesize fontWidth;
-@synthesize args;
-@dynamic colors;
-
-+ (TerminalConfig *)configForActiveTerminal
+@interface AppSettings ()
 {
-    return [[[Settings sharedInstance] terminalConfigs]
-        objectAtIndex:[[MobileTerminal application] indexOfActiveTerminal]];
+    NSString *_activeConfigDir;
+    NSString *_activeConfigPath;
+    NSString *_activeThemesDir;
+    NSString *_activeFontsDir;
+    NSString *_activeKeysPath;
+    NSString *_activeSocketPath;
+    BOOL _customFontsScanned;
+    BOOL _customThemesScanned;
+
+    NSMutableArray *_watchSources;
+    BOOL _reloadPending;
+    NSTimeInterval _lastSelfSaveTime;
 }
-
-+ (TerminalConfig *)configForTerminal:(int)i
-{
-    return [[[Settings sharedInstance] terminalConfigs] objectAtIndex:i];
-}
-
-- (id)init
-{
-    self = [super init];
-    if (self) {
-        autosize = YES;
-        width = 45;
-        fontSize = 12;
-        fontWidth = 0.6f;
-        font = @"CourierNewPS-BoldMT";
-        args = @"";
-    }
-    return self;
-}
-
-- (void)dealloc
-{
-    for (int c = 0; c < NUM_TERMINAL_COLORS; ++c)
-        [colors_[c] release];
-
-    [super dealloc];
-}
-
-#pragma mark Other
-
-- (NSString *)fontDescription
-{
-    return [NSString stringWithFormat:@"%@ %d", font, fontSize];
-}
-
-#pragma mark Properties
-
-- (UIColor **)colors
-{
-    return colors_;
-}
-
 @end
 
-//_______________________________________________________________________________
-//_______________________________________________________________________________
+@implementation AppSettings
 
-@implementation Settings
+- (NSString *)activeConfigDir { return _activeConfigDir ?: kMobileTermBaseDir; }
+- (NSString *)activeSocketPath { return _activeSocketPath ?: kMobileTermSocketPath; }
 
-@synthesize arguments;
-@synthesize terminalConfigs;
-@synthesize menu;
-@synthesize gestureFrameColor;
-@synthesize swipeGestures;
-
-+ (Settings *)sharedInstance
-{
-    static Settings *instance = nil;
-    if (instance == nil)
-        instance = [[Settings alloc] init];
++ (instancetype)sharedSettings {
+    static AppSettings *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[AppSettings alloc] init];
+    });
     return instance;
 }
 
-- (id)init
-{
++ (NSString *)defaultFontName {
+    if ([UIFont fontWithName:@"Courier-Bold" size:13.0f]) return @"Courier-Bold";
+    if ([UIFont fontWithName:@"Courier" size:13.0f]) return @"Courier";
+    return @"CourierNewPSMT";
+}
+
++ (CGFloat)defaultFontSize {
+    return (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) ? 13.5f : 11.0f;
+}
+
+- (void)resolveStoragePaths {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSDictionary *attrs = @{ NSFilePosixPermissions: @(0755) };
+
+    BOOL primaryOK = [fm fileExistsAtPath:kMobileTermBaseDir];
+    if (!primaryOK) {
+        primaryOK = [fm createDirectoryAtPath:kMobileTermBaseDir
+                  withIntermediateDirectories:YES
+                                   attributes:attrs
+                                        error:nil];
+    }
+    if (primaryOK && ![fm isWritableFileAtPath:kMobileTermBaseDir]) {
+        primaryOK = NO;
+    }
+
+    if (primaryOK) {
+        _activeConfigDir = kMobileTermBaseDir;
+    } else {
+        [fm createDirectoryAtPath:kFallbackBaseDir
+      withIntermediateDirectories:YES
+                       attributes:attrs
+                            error:nil];
+        _activeConfigDir = kFallbackBaseDir;
+    }
+
+    _activeConfigPath = [_activeConfigDir stringByAppendingPathComponent:@"config.json"];
+    _activeThemesDir  = [_activeConfigDir stringByAppendingPathComponent:@"themes"];
+    _activeFontsDir   = [_activeConfigDir stringByAppendingPathComponent:@"fonts"];
+    _activeKeysPath   = [_activeConfigDir stringByAppendingPathComponent:@"keys.json"];
+    _activeSocketPath = [_activeConfigDir stringByAppendingPathComponent:@"control.sock"];
+}
+
+- (void)ensureConfigDirectory {
+    if (!_activeConfigDir) [self resolveStoragePaths];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSDictionary *attrs = @{ NSFilePosixPermissions: @(0755) };
+    [fm createDirectoryAtPath:_activeConfigDir withIntermediateDirectories:YES attributes:attrs error:nil];
+    [fm createDirectoryAtPath:_activeThemesDir withIntermediateDirectories:YES attributes:attrs error:nil];
+    [fm createDirectoryAtPath:_activeFontsDir withIntermediateDirectories:YES attributes:attrs error:nil];
+}
+
+- (void)ensureConfigFilesInBackground {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+        [self ensureConfigDirectory];
+        NSFileManager *fm = [NSFileManager defaultManager];
+
+        NSString *readmePath = [self->_activeConfigDir stringByAppendingPathComponent:@"README.txt"];
+        if (![fm fileExistsAtPath:readmePath]) {
+            NSString *readme =
+                @"MobileTerminal configuration\n\n"
+                @"config.json       preferences\n"
+                @"themes/*.terminal macOS Terminal profiles\n"
+                @"themes/*.json     JSON color profiles\n"
+                @"fonts/            .ttf, .otf, or .ttc fonts\n"
+                @"keys.json         custom extra keys\n"
+                @"control.sock      socket for /usr/bin/mterm\n\n"
+                @"Changes are reloaded automatically.\n";
+            [readme writeToFile:readmePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+
+        if (![fm fileExistsAtPath:self->_activeConfigPath]) {
+            [self save];
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self startWatchingConfigDirectory];
+        });
+    });
+}
+
+- (void)scheduleWatchedReload {
+    if (_reloadPending) return;
+    if ([NSDate timeIntervalSinceReferenceDate] - _lastSelfSaveTime < 0.6) return;
+    _reloadPending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        self->_reloadPending = NO;
+        [self reloadAll];
+        [[NSNotificationCenter defaultCenter] postNotificationName:kAppSettingsDidReloadNotification object:self];
+    });
+}
+
+- (void)watchDirectory:(NSString *)dirPath {
+    int fd = open([dirPath fileSystemRepresentation], O_EVTONLY);
+    if (fd < 0) return;
+    dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE,
+                                                   (uintptr_t)fd,
+                                                   DISPATCH_VNODE_WRITE | DISPATCH_VNODE_EXTEND | DISPATCH_VNODE_ATTRIB | DISPATCH_VNODE_RENAME,
+                                                   dispatch_get_main_queue());
+    if (!src) {
+        close(fd);
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    dispatch_source_set_event_handler(src, ^{
+        [weakSelf scheduleWatchedReload];
+    });
+    dispatch_source_set_cancel_handler(src, ^{
+        close(fd);
+    });
+    dispatch_resume(src);
+    [_watchSources addObject:src];
+}
+
+- (void)startWatchingConfigDirectory {
+    if (_watchSources) return;
+    [self ensureConfigDirectory];
+    _watchSources = [NSMutableArray array];
+    [self watchDirectory:_activeConfigDir];
+    [self watchDirectory:_activeThemesDir];
+    [self watchDirectory:_activeFontsDir];
+}
+
+- (void)dealloc {
+    for (dispatch_source_t src in _watchSources) {
+        dispatch_source_cancel(src);
+    }
+}
+
+- (void)registerCustomFonts {
+    if (!gRegisteredFontURLs) gRegisteredFontURLs = [NSMutableSet set];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray *files = [fm contentsOfDirectoryAtPath:_activeFontsDir error:nil];
+    NSInteger count = 0;
+    for (NSString *fn in files) {
+        NSString *ext = [[fn pathExtension] lowercaseString];
+        if (![ext isEqualToString:@"ttf"] && ![ext isEqualToString:@"otf"] && ![ext isEqualToString:@"ttc"])
+            continue;
+        NSString *path = [_activeFontsDir stringByAppendingPathComponent:fn];
+        NSURL *url = [NSURL fileURLWithPath:path];
+        if (![gRegisteredFontURLs containsObject:url]) {
+            CFErrorRef err = NULL;
+            if (CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, &err)) {
+                [gRegisteredFontURLs addObject:url];
+            } else if (err) {
+                CFRelease(err);
+            }
+        }
+        count++;
+    }
+    _loadedCustomFontCount = count;
+    _customFontsScanned = YES;
+    gCachedMonoFonts = nil;
+}
+
+- (void)loadDefaults {
+    _fontName = [AppSettings defaultFontName];
+    _fontSize = [AppSettings defaultFontSize];
+    _lineSpacing = 1.0f;
+    _themeName = @"Basic";
+    _themeIndex = 0;
+    _cursorStyle = 0;
+    _cursorBlink = YES;
+    _boldIsBright = YES;
+    _scrollbackLines = 5000;
+    _bellMode = BellModeSound;
+    _clipboardReadMode = ClipboardReadAsk;
+    _showTabBar = YES;
+    _showExtraKeys = YES;
+    _pinchToZoom = YES;
+    _loginUser = @"mobile";
+}
+
+- (void)loadFast {
+    [self resolveStoragePaths];
+    [self loadDefaults];
+
+    NSData *data = [NSData dataWithContentsOfFile:_activeConfigPath];
+    if (data) {
+        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if ([obj isKindOfClass:[NSDictionary class]]) {
+            NSDictionary *d = (NSDictionary *)obj;
+            id v;
+            if ((v = d[@"fontName"]) && [v isKindOfClass:[NSString class]] && [(NSString *)v length] > 0)
+                _fontName = [v copy];
+            if ((v = d[@"fontSize"]) && [v respondsToSelector:@selector(floatValue)])
+                _fontSize = [v floatValue];
+            if ((v = d[@"lineSpacing"]) && [v respondsToSelector:@selector(floatValue)])
+                _lineSpacing = [v floatValue];
+            if ((v = d[@"theme"]) && [v isKindOfClass:[NSString class]] && [(NSString *)v length] > 0)
+                _themeName = [v copy];
+            if ((v = d[@"cursorStyle"]) && [v respondsToSelector:@selector(integerValue)])
+                _cursorStyle = [v integerValue];
+            if ((v = d[@"cursorBlink"]) && [v respondsToSelector:@selector(boolValue)])
+                _cursorBlink = [v boolValue];
+            if ((v = d[@"boldIsBright"]) && [v respondsToSelector:@selector(boolValue)])
+                _boldIsBright = [v boolValue];
+            if ((v = d[@"scrollbackLines"]) && [v respondsToSelector:@selector(integerValue)])
+                _scrollbackLines = [v integerValue];
+            if ((v = d[@"bellMode"]) && [v respondsToSelector:@selector(integerValue)])
+                _bellMode = (BellMode)[v integerValue];
+            if ((v = d[@"clipboardReadMode"]) && [v respondsToSelector:@selector(integerValue)])
+                _clipboardReadMode = (ClipboardReadMode)[v integerValue];
+            if ((v = d[@"showTabBar"]) && [v respondsToSelector:@selector(boolValue)])
+                _showTabBar = [v boolValue];
+            if ((v = d[@"showExtraKeys"]) && [v respondsToSelector:@selector(boolValue)])
+                _showExtraKeys = [v boolValue];
+            if ((v = d[@"pinchToZoom"]) && [v respondsToSelector:@selector(boolValue)])
+                _pinchToZoom = [v boolValue];
+            if ((v = d[@"loginUser"]) && [v isKindOfClass:[NSString class]] && [(NSString *)v length] > 0)
+                _loginUser = [v copy];
+        }
+    }
+
+    if (_fontSize < 7.0f || _fontSize > 32.0f) _fontSize = [AppSettings defaultFontSize];
+    if (_lineSpacing < 0.0f || _lineSpacing > 10.0f) _lineSpacing = 1.0f;
+    if (_scrollbackLines < 500) _scrollbackLines = 500;
+    if (_scrollbackLines > 20000) _scrollbackLines = 20000;
+    if (_cursorStyle < 0 || _cursorStyle > 2) _cursorStyle = 0;
+    if (_bellMode < 0 || _bellMode > 3) _bellMode = BellModeSound;
+    if (_clipboardReadMode < 0 || _clipboardReadMode > 2) _clipboardReadMode = ClipboardReadAsk;
+
+    NSInteger idx = [TerminalTheme indexOfThemeNamed:_themeName];
+    if (idx < 0) {
+        [TerminalTheme reloadCustomThemes];
+        _customThemesScanned = YES;
+        idx = [TerminalTheme indexOfThemeNamed:_themeName];
+    }
+    _themeIndex = (idx >= 0) ? idx : 0;
+    _themeName = [[TerminalTheme themeAtIndex:_themeIndex].name copy];
+
+    if (![UIFont fontWithName:_fontName size:12.0f]) {
+        [self registerCustomFonts];
+        if (![UIFont fontWithName:_fontName size:12.0f]) {
+            _fontName = [AppSettings defaultFontName];
+        }
+    }
+
+    NSData *kdata = [NSData dataWithContentsOfFile:_activeKeysPath];
+    if (kdata) {
+        id kobj = [NSJSONSerialization JSONObjectWithData:kdata options:0 error:nil];
+        _customKeyDefs = [kobj isKindOfClass:[NSArray class]] ? kobj : nil;
+    } else {
+        _customKeyDefs = nil;
+    }
+}
+
+- (void)reloadAll {
+    [self resolveStoragePaths];
+    [self ensureConfigDirectory];
+    [self registerCustomFonts];
+    [TerminalTheme reloadCustomThemes];
+    _customThemesScanned = YES;
+    [self loadFast];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:_activeConfigPath]) {
+        [self save];
+    }
+}
+
+- (instancetype)init {
     self = [super init];
     if (self) {
-        terminalConfigs = [[NSArray arrayWithObjects:
-            [[TerminalConfig alloc] init],
-            [[TerminalConfig alloc] init],
-            [[TerminalConfig alloc] init],
-            [[TerminalConfig alloc] init], nil] retain];
-
-        self.gestureFrameColor = colorWithRGBA(1, 1, 1, 0.05f);
-        arguments = @"";
+        [self loadFast];
     }
     return self;
 }
 
-- (void)dealloc
-{
-    [gestureFrameColor release];
-    [terminalConfigs release];
-
-    [super dealloc];
+- (void)setThemeIndex:(NSInteger)themeIndex {
+    _themeIndex = themeIndex;
+    _themeName = [[TerminalTheme themeAtIndex:themeIndex].name copy];
 }
 
-#pragma mark Other
-
-- (void)setCommand:(NSString *)command forGesture:(NSString *)zone
-{
-    [swipeGestures setObject:command forKey:zone];
-}
-
-- (void)registerDefaults
-{
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSMutableDictionary *d = [NSMutableDictionary dictionaryWithCapacity:2];
-
-    // menu buttons
-
-    NSArray *menuArray = [NSArray arrayWithContentsOfFile:@"/Applications/Terminal.app/menu.plist"];
-    if (menuArray == nil)
-        menuArray = [[Menu menu] getArray];
-    [d setObject:menuArray forKey:@"menu"];
-
-    // swipe gestures
-
-    NSMutableDictionary *gestures = [NSMutableDictionary dictionaryWithCapacity:16];
-
-    int i = 0;
-    while (DEFAULT_SWIPE_GESTURES[i][0]) {
-        [gestures setObject:DEFAULT_SWIPE_GESTURES[i][1] forKey:DEFAULT_SWIPE_GESTURES[i][0]];
-        i++;
-    }
-    [d setObject:gestures forKey:@"swipeGestures"];
-
-    // terminals
-
-    NSMutableArray *tcs = [NSMutableArray arrayWithCapacity:MAX_TERMINALS];
-    for (i = 0; i < MAX_TERMINALS; i++) {
-        NSMutableDictionary *tc = [NSMutableDictionary dictionaryWithCapacity:10];
-        [tc setObject:[NSNumber numberWithBool:YES] forKey:@"autosize"];
-        [tc setObject:[NSNumber numberWithInt:45] forKey:@"width"];
-        [tc setObject:[NSNumber numberWithInt:12] forKey:@"fontSize"];
-        [tc setObject:[NSNumber numberWithFloat:0.6f] forKey:@"fontWidth"];
-        [tc setObject:@"CourierNewPS-BoldMT" forKey:@"font"];
-        [tc setObject:(i > 0 ? @"clear" : @"")forKey:@"args"];
-
-        NSMutableArray *ca = [NSMutableArray arrayWithCapacity:NUM_TERMINAL_COLORS];
-        [ca addObject:[NSArray arrayWithColor:[UIColor blackColor]]]; // bg color
-        [ca addObject:[NSArray arrayWithColor:[UIColor whiteColor]]]; // fg color
-        [ca addObject:[NSArray arrayWithColor:[UIColor yellowColor]]]; // bold color
-        [ca addObject:[NSArray arrayWithColor:[UIColor redColor]]]; // cursor text
-        [ca addObject:[NSArray arrayWithColor:[UIColor yellowColor]]]; // cursor color
-
-        [tc setObject:ca forKey:@"colors"];
-        [tcs addObject:tc];
-    }
-    [d setObject:tcs forKey:@"terminals"];
-
-    NSArray *colorValues = [NSArray arrayWithColor:colorWithRGBA(1, 1, 1, 0.05f)];
-    [d setObject:colorValues forKey:@"gestureFrameColor"];
-
-    [defaults registerDefaults:d];
-}
-
-#pragma mark Read/Write methods
-
-- (void)readUserDefaults
-{
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSArray *tcs = [defaults arrayForKey:@"terminals"];
-
-    for (int i = 0; i < MAX_TERMINALS; i++) {
-        TerminalConfig *config = [terminalConfigs objectAtIndex:i];
-        NSDictionary *tc = [tcs objectAtIndex:i];
-        config.autosize =   [[tc objectForKey:@"autosize"] boolValue];
-        config.width =      [[tc objectForKey:@"width"] intValue];
-        config.fontSize =   [[tc objectForKey:@"fontSize"] intValue];
-        config.fontWidth =  [[tc objectForKey:@"fontWidth"] floatValue];
-        config.font =        [tc objectForKey:@"font"];
-        config.args =        [tc objectForKey:@"args"];
-        for (int c = 0; c < NUM_TERMINAL_COLORS; c++) {
-            config.colors[c] = [[UIColor alloc] initWithArray:[[tc objectForKey:@"colors"] objectAtIndex:c]];
-            [[ColorMap sharedInstance] setTerminalColor:config.colors[c] atIndex:c termid:i];
+- (void)save {
+    [self ensureConfigDirectory];
+    _lastSelfSaveTime = [NSDate timeIntervalSinceReferenceDate];
+    NSDictionary *dict = @{
+        @"fontName": _fontName ?: [AppSettings defaultFontName],
+        @"fontSize": @((double)_fontSize),
+        @"lineSpacing": @((double)_lineSpacing),
+        @"theme": [TerminalTheme themeAtIndex:_themeIndex].name ?: @"Basic",
+        @"cursorStyle": @(_cursorStyle),
+        @"cursorBlink": @(_cursorBlink),
+        @"boldIsBright": @(_boldIsBright),
+        @"scrollbackLines": @(_scrollbackLines),
+        @"bellMode": @((NSInteger)_bellMode),
+        @"clipboardReadMode": @((NSInteger)_clipboardReadMode),
+        @"showTabBar": @(_showTabBar),
+        @"showExtraKeys": @(_showExtraKeys),
+        @"pinchToZoom": @(_pinchToZoom),
+        @"loginUser": _loginUser ?: @"mobile",
+    };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:dict options:NSJSONWritingPrettyPrinted error:nil];
+    if (data) {
+        NSError *err = nil;
+        if (![data writeToFile:_activeConfigPath options:NSDataWritingAtomic error:&err]) {
+            NSLog(@"MobileTerminal: failed to save %@: %@", _activeConfigPath, err);
         }
     }
-
-    menu = [[defaults arrayForKey:@"menu"] retain];
-    swipeGestures = [[NSMutableDictionary dictionaryWithCapacity:24] retain];
-    [swipeGestures setDictionary:[defaults objectForKey:@"swipeGestures"]];
-    self.gestureFrameColor = [UIColor colorWithArray:[defaults arrayForKey:@"gestureFrameColor"]];
 }
 
-- (void)writeUserDefaults
-{
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSMutableArray *tcs = [NSMutableArray arrayWithCapacity:MAX_TERMINALS];
+- (void)resetToDefaults {
+    [self loadDefaults];
+    [self save];
+}
 
-    for (int i = 0; i < MAX_TERMINALS; i++) {
-        TerminalConfig *config = [terminalConfigs objectAtIndex:i];
-        NSMutableDictionary *tc = [NSMutableDictionary dictionaryWithCapacity:10];
-        [tc setObject:[NSNumber numberWithBool:config.autosize] forKey:@"autosize"];
-        [tc setObject:[NSNumber numberWithInt:config.width] forKey:@"width"];
-        [tc setObject:[NSNumber numberWithInt:config.fontSize] forKey:@"fontSize"];
-        [tc setObject:[NSNumber numberWithFloat:config.fontWidth] forKey:@"fontWidth"];
-        [tc setObject:config.font forKey:@"font"];
-        [tc setObject:config.args ? config.args : @"" forKey:@"args"];
-
-        NSMutableArray *ca = [NSMutableArray arrayWithCapacity:NUM_TERMINAL_COLORS];
-
-        for (int c = 0; c < NUM_TERMINAL_COLORS; c++)
-            [ca addObject:[NSArray arrayWithColor:config.colors[c]]];
-
-        [tc setObject:ca forKey:@"colors"];
-        [tcs addObject:tc];
++ (NSArray *)availableMonospaceFonts {
+    AppSettings *s = [AppSettings sharedSettings];
+    if (!s->_customFontsScanned) {
+        [s registerCustomFonts];
     }
-    [defaults setObject:tcs forKey:@"terminals"];
-    [defaults setObject:[[MobileTerminal menu] getArray] forKey:@"menu"];
-    [defaults setObject:swipeGestures forKey:@"swipeGestures"];
-    [defaults setObject:[NSArray arrayWithColor:gestureFrameColor] forKey:@"gestureFrameColor"];
-    [defaults synchronize];
-    [[[MobileTerminal menu] getArray] writeToFile:[NSHomeDirectory() stringByAppendingString:@"/Library/Preferences/com.googlecode.mobileterminal.menu.plist"] atomically:YES];
-}
+    if (gCachedMonoFonts) return gCachedMonoFonts;
 
-#pragma mark Properties
-
-- (UIColor **)gestureFrameColorRef
-{
-    return &gestureFrameColor;
+    NSMutableArray *mono = [NSMutableArray array];
+    NSArray *families = [[UIFont familyNames] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    for (NSString *family in families) {
+        NSArray *names = [[UIFont fontNamesForFamilyName:family] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+        for (NSString *fontName in names) {
+            UIFont *font = [UIFont fontWithName:fontName size:14.0f];
+            if (!font) continue;
+            CGFloat wi = [@"iiiiii" sizeWithFont:font].width;
+            CGFloat wm = [@"WWWWWW" sizeWithFont:font].width;
+            if (fabs(wi - wm) < 0.5f) {
+                [mono addObject:fontName];
+            }
+        }
+    }
+    if ([mono count] == 0) [mono addObject:@"Courier-Bold"];
+    gCachedMonoFonts = [mono copy];
+    return gCachedMonoFonts;
 }
 
 @end
-
-/* vim: set syntax=objc sw=4 ts=4 sts=4 expandtab textwidth=80 ff=unix: */

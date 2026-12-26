@@ -1,70 +1,57 @@
-//
-// Settings.h
-// Terminal
-
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 
-#import "Color.h"
-#import "Constants.h"
+extern NSString *const kMobileTermBaseDir;
+extern NSString *const kMobileTermConfigPath;
+extern NSString *const kMobileTermFontsDir;
+extern NSString *const kMobileTermKeysPath;
+extern NSString *const kMobileTermSocketPath;
 
+extern NSString *const kAppSettingsDidReloadNotification;
 
-@interface TerminalConfig : NSObject
-{
-    BOOL autosize;
-    int width;
+typedef NS_ENUM(NSInteger, BellMode) {
+    BellModeOff = 0,
+    BellModeVisual = 1,
+    BellModeSound = 2,
+    BellModeBadge = 3,
+};
 
-    NSString *font;
-    int fontSize;
-    float fontWidth;
+typedef NS_ENUM(NSInteger, ClipboardReadMode) {
+    ClipboardReadAsk = 0,
+    ClipboardReadAllow = 1,
+    ClipboardReadDeny = 2,
+};
 
-    NSString *args;
+@interface AppSettings : NSObject
 
-    UIColor *colors_[NUM_TERMINAL_COLORS];
-}
+@property (nonatomic, copy) NSString *fontName;
+@property (nonatomic, assign) CGFloat fontSize;
+@property (nonatomic, assign) CGFloat lineSpacing;
+@property (nonatomic, assign) NSInteger themeIndex;
+@property (nonatomic, copy) NSString *themeName;
+@property (nonatomic, assign) NSInteger cursorStyle; /* 0=block, 1=underline, 2=bar */
+@property (nonatomic, assign) BOOL cursorBlink;
+@property (nonatomic, assign) BOOL boldIsBright;
+@property (nonatomic, assign) NSInteger scrollbackLines;
+@property (nonatomic, assign) BellMode bellMode;
+@property (nonatomic, assign) ClipboardReadMode clipboardReadMode;
+@property (nonatomic, assign) BOOL showTabBar;
+@property (nonatomic, assign) BOOL showExtraKeys;
+@property (nonatomic, assign) BOOL pinchToZoom;
+@property (nonatomic, copy) NSString *loginUser;
+@property (nonatomic, copy) NSString *launchArgs;
+@property (nonatomic, copy, readonly) NSString *activeConfigDir;
+@property (nonatomic, copy, readonly) NSString *activeSocketPath;
+@property (nonatomic, strong, readonly) NSArray *customKeyDefs;
+@property (nonatomic, assign, readonly) NSInteger loadedCustomFontCount;
 
-@property(nonatomic) BOOL autosize;
-@property(nonatomic) int fontSize;
-@property(nonatomic) float fontWidth;
-@property(nonatomic, copy) NSString *font;
-@property(nonatomic, readonly) UIColor **colors;
-// NOTE: the following are used by SubProcess - should leave as atomic (?)
-@property int width;
-@property(copy) NSString *args;
-
-+ (TerminalConfig *)configForActiveTerminal;
-+ (TerminalConfig *)configForTerminal:(int)i;
-- (NSString *)fontDescription;
-- (UIColor **)colors;
-
-@end
-
-@interface Settings : NSObject
-{
-    NSString *arguments;
-    NSArray *terminalConfigs;
-    NSArray *menu;
-    UIColor *gestureFrameColor;
-    NSMutableDictionary *swipeGestures;
-}
-
-// NOTE: arguments is used by SubProcess - should leave as atomic (?)
-@property(copy) NSString *arguments;
-@property(nonatomic, readonly) NSArray* terminalConfigs;
-@property(nonatomic, readonly) NSArray* menu;
-@property(nonatomic, retain) UIColor *gestureFrameColor;
-@property(nonatomic, readonly) NSDictionary *swipeGestures;
-
-+ (Settings *)sharedInstance;
-
-- (id)init;
-
-- (void)registerDefaults;
-- (void)readUserDefaults;
-- (void)writeUserDefaults;
-
-- (void)setCommand:(NSString *)command forGesture:(NSString *)zone;
-- (UIColor **)gestureFrameColorRef;
++ (instancetype)sharedSettings;
+- (void)ensureConfigDirectory;
+- (void)ensureConfigFilesInBackground;
+- (void)startWatchingConfigDirectory;
+- (void)reloadAll;
+- (void)save;
+- (void)resetToDefaults;
++ (NSArray *)availableMonospaceFonts;
 
 @end
-
-/* vim: set syntax=objc sw=4 ts=4 sts=4 expandtab textwidth=80 ff=unix: */
