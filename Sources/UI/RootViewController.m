@@ -11,8 +11,10 @@
 #include <unistd.h>
 
 static const CGFloat kTabBarHeight = 30.0f;
+static const NSInteger kTabLeftEdgeTag = 9101;
+static const NSInteger kTabBgLayerTag = 9102;
 
-@interface RootViewController () <TerminalSessionDelegate, TerminalViewDelegate, SettingsViewControllerDelegate, ControlServerDelegate, UIAlertViewDelegate>
+@interface RootViewController () <TerminalSessionDelegate, TerminalViewDelegate, SettingsViewControllerDelegate, ControlServerDelegate, UIAlertViewDelegate, UIGestureRecognizerDelegate>
 {
     NSMutableArray *_sessions;
     NSInteger _activeIndex;
@@ -31,6 +33,18 @@ static const CGFloat kTabBarHeight = 30.0f;
     TerminalView *_terminalView;
     CGFloat _keyboardHeight;
     BOOL _initialLayoutDone;
+
+    NSMutableArray *_tabViews;
+    UILongPressGestureRecognizer *_tabLongPress;
+    UIPanGestureRecognizer *_tabPan;
+    UIView *_draggingTabView;
+    NSInteger _draggingIndex;
+    CGFloat _dragTabWidth;
+    CGFloat _dragTouchOffsetX;
+    CGFloat _dragLastTouchInBarX;
+    NSTimer *_dragScrollTimer;
+    BOOL _dropAnimating;
+    NSUInteger _dropGeneration;
 }
 @end
 
@@ -40,8 +54,10 @@ static const CGFloat kTabBarHeight = 30.0f;
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _sessions = [NSMutableArray array];
+        _tabViews = [NSMutableArray array];
         _pendingClipDecisions = [NSMutableArray array];
         _activeIndex = 0;
+        _draggingIndex = NSNotFound;
         _nextTabId = 1;
     }
     return self;
@@ -50,6 +66,7 @@ static const CGFloat kTabBarHeight = 30.0f;
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_titleTimer invalidate];
+    [self cancelActiveTabDrag];
     [self stopControlServer];
     [self closeAllSessions];
 }
@@ -70,6 +87,19 @@ static const CGFloat kTabBarHeight = 30.0f;
     _tabScroll.canCancelContentTouches = YES;
     _tabScroll.backgroundColor = [UIColor clearColor];
     [_tabBar addSubview:_tabScroll];
+
+    _tabLongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleTabDragGesture:)];
+    _tabLongPress.minimumPressDuration = 0.20;
+    _tabLongPress.allowableMovement = 10.0f;
+    _tabLongPress.cancelsTouchesInView = YES;
+    _tabLongPress.delegate = self;
+    [_tabScroll addGestureRecognizer:_tabLongPress];
+
+    _tabPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleTabDragGesture:)];
+    _tabPan.maximumNumberOfTouches = 1;
+    _tabPan.cancelsTouchesInView = YES;
+    _tabPan.delegate = self;
+    [_tabScroll addGestureRecognizer:_tabPan];
 
     _addTabBtn = [UIButton buttonWithType:UIButtonTypeCustom];
     _addTabBtn.showsTouchWhenHighlighted = YES;
@@ -178,6 +208,7 @@ static const CGFloat kTabBarHeight = 30.0f;
 }
 
 - (void)layoutContent {
+    [self cancelActiveTabDrag];
     [self updateFramesWithoutRebuild];
     if ([AppSettings sharedSettings].showTabBar) {
         [self rebuildTabButtons];
@@ -187,9 +218,14 @@ static const CGFloat kTabBarHeight = 30.0f;
 }
 
 - (void)rebuildTabButtons {
+    if (_draggingTabView) return;
+    _dropAnimating = NO;
+    _dropGeneration++;
+
     for (UIView *v in [_tabScroll subviews]) {
         [v removeFromSuperview];
     }
+    [_tabViews removeAllObjects];
     TerminalTheme *theme = [TerminalTheme themeAtIndex:[AppSettings sharedSettings].themeIndex];
     BOOL isDark = theme.isDark;
     CGFloat px = 1.0f / [UIScreen mainScreen].scale;
@@ -217,11 +253,13 @@ static const CGFloat kTabBarHeight = 30.0f;
             UIView *topEdge = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, tabW, px)];
             topEdge.backgroundColor = highlightCol;
             [tab addSubview:topEdge];
-            if (i > 0) {
-                UIView *leftEdge = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, px, kTabBarHeight)];
-                leftEdge.backgroundColor = dividerCol;
-                [tab addSubview:leftEdge];
-            }
+
+            UIView *leftEdge = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, px, kTabBarHeight)];
+            leftEdge.tag = kTabLeftEdgeTag;
+            leftEdge.backgroundColor = dividerCol;
+            leftEdge.hidden = (i == 0);
+            [tab addSubview:leftEdge];
+
             UIView *rightEdge = [[UIView alloc] initWithFrame:CGRectMake(tabW - px, 0.0f, px, kTabBarHeight)];
             rightEdge.backgroundColor = dividerCol;
             [tab addSubview:rightEdge];
@@ -271,14 +309,336 @@ static const CGFloat kTabBarHeight = 30.0f;
         [tab addSubview:btn];
 
         [_tabScroll addSubview:tab];
+        [_tabViews addObject:tab];
         x += tabW;
     }
 
     _tabScroll.contentSize = CGSizeMake(x, kTabBarHeight);
-    if (x > _tabScroll.bounds.size.width && activeCenterX > 0.0f) {
+    BOOL scrollable = (x > _tabScroll.bounds.size.width + 0.5f);
+    _tabScroll.scrollEnabled = scrollable;
+    if (scrollable && activeCenterX > 0.0f) {
         CGFloat targetX = MAX(0.0f, MIN(x - _tabScroll.bounds.size.width, activeCenterX - _tabScroll.bounds.size.width * 0.5f));
         [_tabScroll setContentOffset:CGPointMake(targetX, 0.0f) animated:NO];
+    } else if (!scrollable && _tabScroll.contentOffset.x != 0.0f) {
+        [_tabScroll setContentOffset:CGPointZero animated:NO];
     }
+}
+
+#pragma mark - Safari-style tab reordering
+
+- (NSInteger)tabIndexAtScrollPoint:(CGPoint)pt outIsCloseButton:(BOOL *)isClose {
+    NSUInteger count = [_tabViews count];
+    for (NSUInteger i = 0; i < count; i++) {
+        UIView *tv = [_tabViews objectAtIndex:i];
+        if (CGRectContainsPoint(tv.frame, pt)) {
+            if (isClose) {
+                CGPoint local = [tv convertPoint:pt fromView:_tabScroll];
+                *isClose = (count > 1 && local.x < 28.0f);
+            }
+            return (NSInteger)i;
+        }
+    }
+    if (isClose) *isClose = NO;
+    return NSNotFound;
+}
+
+- (void)stopDragScrollTimer {
+    [_dragScrollTimer invalidate];
+    _dragScrollTimer = nil;
+}
+
+- (void)cancelActiveTabDrag {
+    [self stopDragScrollTimer];
+    _dropGeneration++;
+    _dropAnimating = NO;
+    if (_draggingTabView) {
+        [_draggingTabView.layer removeAllAnimations];
+        _draggingTabView = nil;
+        _draggingIndex = NSNotFound;
+        _tabScroll.scrollEnabled = (_tabScroll.contentSize.width > _tabScroll.bounds.size.width + 0.5f);
+    }
+}
+
+- (void)applyLiftedAppearanceToTab:(UIView *)tab active:(BOOL)active {
+    TerminalTheme *theme = [TerminalTheme themeAtIndex:[AppSettings sharedSettings].themeIndex];
+    BOOL isDark = theme.isDark;
+    CGFloat px = 1.0f / [UIScreen mainScreen].scale;
+    UIColor *dividerCol = isDark ? [UIColor colorWithWhite:0.08f alpha:0.90f] : [UIColor colorWithWhite:0.52f alpha:0.90f];
+    UIColor *highlightCol = [UIColor colorWithWhite:1.0f alpha:isDark ? 0.18f : 0.78f];
+
+    if (active) {
+        UIView *leftEdge = [tab viewWithTag:kTabLeftEdgeTag];
+        leftEdge.hidden = NO;
+    } else if (![tab viewWithTag:kTabBgLayerTag]) {
+        UIView *bg = [[UIView alloc] initWithFrame:tab.bounds];
+        bg.tag = kTabBgLayerTag;
+        bg.userInteractionEnabled = NO;
+        CAGradientLayer *grad = [CAGradientLayer layer];
+        grad.frame = bg.bounds;
+        if (isDark) {
+            grad.colors = @[
+                (id)[UIColor colorWithRed:0.28f green:0.28f blue:0.30f alpha:1.0f].CGColor,
+                (id)[UIColor colorWithRed:0.19f green:0.19f blue:0.21f alpha:1.0f].CGColor,
+            ];
+        } else {
+            grad.colors = @[
+                (id)[UIColor colorWithRed:0.93f green:0.93f blue:0.94f alpha:1.0f].CGColor,
+                (id)[UIColor colorWithRed:0.83f green:0.83f blue:0.85f alpha:1.0f].CGColor,
+            ];
+        }
+        [bg.layer addSublayer:grad];
+        [tab insertSubview:bg atIndex:0];
+
+        UIView *topEdge = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, tab.bounds.size.width, px)];
+        topEdge.backgroundColor = highlightCol;
+        [tab addSubview:topEdge];
+
+        UIView *leftEdge = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, px, kTabBarHeight)];
+        leftEdge.tag = kTabLeftEdgeTag;
+        leftEdge.backgroundColor = dividerCol;
+        [tab addSubview:leftEdge];
+
+        UIView *bottomEdge = [[UIView alloc] initWithFrame:CGRectMake(0.0f, kTabBarHeight - px, tab.bounds.size.width, px)];
+        bottomEdge.backgroundColor = dividerCol;
+        [tab addSubview:bottomEdge];
+    }
+
+    float targetOpacity = isDark ? 0.58f : 0.30f;
+    CALayer *layer = tab.layer;
+    layer.shadowColor = [UIColor blackColor].CGColor;
+    layer.shadowOffset = CGSizeZero;
+    layer.shadowRadius = 4.0f;
+    layer.shadowPath = [UIBezierPath bezierPathWithRect:tab.bounds].CGPath;
+
+    CABasicAnimation *sh = [CABasicAnimation animationWithKeyPath:@"shadowOpacity"];
+    sh.fromValue = @(layer.shadowOpacity);
+    sh.toValue = @(targetOpacity);
+    sh.duration = 0.14;
+    sh.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [layer addAnimation:sh forKey:@"shadowOpacity"];
+    layer.shadowOpacity = targetOpacity;
+}
+
+- (void)beginTabDragAtIndex:(NSInteger)idx gesture:(UIGestureRecognizer *)gr {
+    if (_draggingTabView || [_sessions count] < 2) return;
+    if (idx < 0 || idx >= (NSInteger)[_tabViews count]) return;
+
+    _draggingIndex = idx;
+    _draggingTabView = [_tabViews objectAtIndex:(NSUInteger)idx];
+    _dragTabWidth = _draggingTabView.frame.size.width;
+
+    CGPoint pt = [gr locationInView:_tabScroll];
+    _dragTouchOffsetX = pt.x - _draggingTabView.frame.origin.x;
+    _dragLastTouchInBarX = [gr locationInView:_tabBar].x;
+    _tabScroll.scrollEnabled = NO;
+
+    [_tabScroll bringSubviewToFront:_draggingTabView];
+    [self applyLiftedAppearanceToTab:_draggingTabView active:(idx == _activeIndex)];
+
+    if (_tabScroll.contentSize.width > _tabScroll.bounds.size.width + 0.5f) {
+        [self stopDragScrollTimer];
+        _dragScrollTimer = [NSTimer scheduledTimerWithTimeInterval:(1.0 / 60.0)
+                                                            target:self
+                                                          selector:@selector(onDragScrollTick:)
+                                                          userInfo:nil
+                                                           repeats:YES];
+    }
+}
+
+- (void)animateNeighborTabs {
+    NSUInteger count = [_tabViews count];
+    [UIView animateWithDuration:0.20
+                          delay:0.0
+                        options:(UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction)
+                     animations:^{
+        for (NSUInteger j = 0; j < count; j++) {
+            if ((NSInteger)j == self->_draggingIndex) continue;
+            UIView *tv = [self->_tabViews objectAtIndex:j];
+            CGRect f = tv.frame;
+            f.origin.x = (CGFloat)j * self->_dragTabWidth;
+            tv.frame = f;
+            if ((NSInteger)j == self->_activeIndex) {
+                UIView *leftEdge = [tv viewWithTag:kTabLeftEdgeTag];
+                leftEdge.hidden = (j == 0);
+            }
+        }
+    } completion:nil];
+}
+
+- (void)updateTabDragWithLocationInScroll:(CGPoint)pt {
+    if (!_draggingTabView) return;
+    NSInteger count = (NSInteger)[_sessions count];
+    if (count < 2) return;
+
+    CGFloat maxX = MAX(0.0f, _tabScroll.contentSize.width - _dragTabWidth);
+    CGFloat newX = MAX(0.0f, MIN(maxX, pt.x - _dragTouchOffsetX));
+    CGRect f = _draggingTabView.frame;
+    f.origin.x = newX;
+    _draggingTabView.frame = f;
+
+    CGFloat centerX = newX + _dragTabWidth * 0.5f;
+    CGFloat hysteresis = MIN(6.0f, _dragTabWidth * 0.06f);
+    NSInteger newIdx = _draggingIndex;
+
+    while (newIdx + 1 < count && centerX > ((CGFloat)(newIdx + 1) * _dragTabWidth + hysteresis)) {
+        newIdx++;
+    }
+    while (newIdx - 1 >= 0 && centerX < ((CGFloat)newIdx * _dragTabWidth - hysteresis)) {
+        newIdx--;
+    }
+
+    if (newIdx != _draggingIndex) {
+        NSInteger fromIdx = _draggingIndex;
+        id sess = [_sessions objectAtIndex:(NSUInteger)fromIdx];
+        [_sessions removeObjectAtIndex:(NSUInteger)fromIdx];
+        [_sessions insertObject:sess atIndex:(NSUInteger)newIdx];
+
+        id tv = [_tabViews objectAtIndex:(NSUInteger)fromIdx];
+        [_tabViews removeObjectAtIndex:(NSUInteger)fromIdx];
+        [_tabViews insertObject:tv atIndex:(NSUInteger)newIdx];
+
+        if (_activeIndex == fromIdx) {
+            _activeIndex = newIdx;
+        } else if (fromIdx < _activeIndex && _activeIndex <= newIdx) {
+            _activeIndex--;
+        } else if (newIdx <= _activeIndex && _activeIndex < fromIdx) {
+            _activeIndex++;
+        }
+
+        _draggingIndex = newIdx;
+        [self animateNeighborTabs];
+        [_tabScroll bringSubviewToFront:_draggingTabView];
+    }
+}
+
+- (void)onDragScrollTick:(NSTimer *)timer {
+    if (!_draggingTabView) {
+        [self stopDragScrollTimer];
+        return;
+    }
+    CGFloat maxOffX = MAX(0.0f, _tabScroll.contentSize.width - _tabScroll.bounds.size.width);
+    if (maxOffX <= 0.5f) {
+        [self stopDragScrollTimer];
+        return;
+    }
+
+    CGFloat leftBound = CGRectGetMinX(_tabScroll.frame);
+    CGFloat rightBound = CGRectGetMaxX(_tabScroll.frame);
+    CGFloat edgeZone = 34.0f;
+    CGFloat speed = 0.0f;
+
+    if (_dragLastTouchInBarX < leftBound + edgeZone) {
+        CGFloat frac = MAX(0.0f, MIN(1.0f, (leftBound + edgeZone - _dragLastTouchInBarX) / edgeZone));
+        speed = -ceilf(frac * 7.0f);
+    } else if (_dragLastTouchInBarX > rightBound - edgeZone) {
+        CGFloat frac = MAX(0.0f, MIN(1.0f, (_dragLastTouchInBarX - (rightBound - edgeZone)) / edgeZone));
+        speed = ceilf(frac * 7.0f);
+    }
+
+    if (speed != 0.0f) {
+        CGFloat curOffX = _tabScroll.contentOffset.x;
+        CGFloat nextOffX = MAX(0.0f, MIN(maxOffX, curOffX + speed));
+        if (fabsf(nextOffX - curOffX) > 0.1f) {
+            _tabScroll.contentOffset = CGPointMake(nextOffX, 0.0f);
+            CGPoint ptInScroll = CGPointMake(_dragLastTouchInBarX - leftBound + nextOffX, kTabBarHeight * 0.5f);
+            [self updateTabDragWithLocationInScroll:ptInScroll];
+        }
+    }
+}
+
+- (void)finishTabDrag {
+    if (!_draggingTabView) return;
+    [self stopDragScrollTimer];
+
+    UIView *dropped = _draggingTabView;
+    NSInteger finalIdx = _draggingIndex;
+    CGFloat tabW = _dragTabWidth;
+    _draggingTabView = nil;
+    _draggingIndex = NSNotFound;
+    _tabScroll.scrollEnabled = (_tabScroll.contentSize.width > _tabScroll.bounds.size.width + 0.5f);
+
+    CGRect targetFrame = CGRectMake((CGFloat)finalIdx * tabW, 0.0f, tabW, kTabBarHeight);
+    _dropAnimating = YES;
+    NSUInteger gen = ++_dropGeneration;
+
+    CABasicAnimation *sh = [CABasicAnimation animationWithKeyPath:@"shadowOpacity"];
+    sh.fromValue = @(dropped.layer.shadowOpacity);
+    sh.toValue = @0.0f;
+    sh.duration = 0.18;
+    sh.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [dropped.layer addAnimation:sh forKey:@"shadowOpacity"];
+    dropped.layer.shadowOpacity = 0.0f;
+
+    [UIView animateWithDuration:0.18
+                          delay:0.0
+                        options:(UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState)
+                     animations:^{
+        dropped.frame = targetFrame;
+    } completion:^(BOOL finished) {
+        if (gen == self->_dropGeneration && !self->_draggingTabView) {
+            self->_dropAnimating = NO;
+            [self rebuildTabButtons];
+        }
+    }];
+}
+
+- (void)handleTabDragGesture:(UIGestureRecognizer *)gr {
+    switch (gr.state) {
+        case UIGestureRecognizerStateBegan: {
+            if (_dropAnimating) {
+                [self rebuildTabButtons];
+            }
+            CGPoint pt = [gr locationInView:_tabScroll];
+            BOOL isClose = NO;
+            NSInteger idx = [self tabIndexAtScrollPoint:pt outIsCloseButton:&isClose];
+            if (idx != NSNotFound && !isClose) {
+                [self beginTabDragAtIndex:idx gesture:gr];
+            }
+            break;
+        }
+        case UIGestureRecognizerStateChanged: {
+            if (!_draggingTabView) break;
+            _dragLastTouchInBarX = [gr locationInView:_tabBar].x;
+            [self updateTabDragWithLocationInScroll:[gr locationInView:_tabScroll]];
+            break;
+        }
+        case UIGestureRecognizerStateEnded:
+        case UIGestureRecognizerStateCancelled:
+        case UIGestureRecognizerStateFailed: {
+            if (_draggingTabView) {
+                [self finishTabDrag];
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gr {
+    if (gr != _tabLongPress && gr != _tabPan) return YES;
+    if (_draggingTabView || [_sessions count] < 2) return NO;
+
+    CGPoint pt = [gr locationInView:_tabScroll];
+    BOOL isClose = NO;
+    NSInteger idx = [self tabIndexAtScrollPoint:pt outIsCloseButton:&isClose];
+    if (idx == NSNotFound || isClose) return NO;
+
+    if (gr == _tabPan) {
+        if (_tabScroll.contentSize.width > _tabScroll.bounds.size.width + 0.5f) {
+            return NO;
+        }
+        CGPoint vel = [_tabPan velocityInView:_tabScroll];
+        return fabsf(vel.x) > fabsf(vel.y) * 0.8f;
+    }
+    return YES;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    if (gr == _tabLongPress || gr == _tabPan || other == _tabLongPress || other == _tabPan) {
+        return NO;
+    }
+    return NO;
 }
 
 - (TerminalSession *)sessionWithTabId:(int)tabId {
@@ -346,6 +706,7 @@ static const CGFloat kTabBarHeight = 30.0f;
 
 - (void)closeSessionAtIndex:(NSInteger)idx {
     if (idx < 0 || idx >= (NSInteger)[_sessions count]) return;
+    [self cancelActiveTabDrag];
     TerminalSession *sess = [_sessions objectAtIndex:(NSUInteger)idx];
     sess.delegate = nil;
     if (_terminalView.session == sess) {
@@ -372,6 +733,7 @@ static const CGFloat kTabBarHeight = 30.0f;
 }
 
 - (void)closeAllSessions {
+    [self cancelActiveTabDrag];
     NSArray *copy = [_sessions copy];
     [_sessions removeAllObjects];
     _terminalView.session = nil;
@@ -399,6 +761,7 @@ static const CGFloat kTabBarHeight = 30.0f;
 }
 
 - (void)tabTapped:(UIButton *)btn {
+    if (_draggingTabView) return;
     int tid = (int)btn.tag;
     NSInteger idx = [self indexOfSessionWithTabId:tid];
     if (idx != NSNotFound) {
@@ -407,6 +770,7 @@ static const CGFloat kTabBarHeight = 30.0f;
 }
 
 - (void)closeTabTapped:(UIButton *)btn {
+    if (_draggingTabView) return;
     int tid = (int)btn.tag;
     dispatch_async(dispatch_get_main_queue(), ^{
         NSInteger idx = [self indexOfSessionWithTabId:tid];
