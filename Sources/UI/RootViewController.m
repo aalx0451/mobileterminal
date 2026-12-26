@@ -7,6 +7,8 @@
 #import "TerminalView.h"
 #import "Themes.h"
 #import <QuartzCore/QuartzCore.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static const CGFloat kTabBarHeight = 30.0f;
 
@@ -330,11 +332,15 @@ static const CGFloat kTabBarHeight = 30.0f;
 
 - (void)selectSessionAtIndex:(NSInteger)idx {
     if (idx < 0 || idx >= (NSInteger)[_sessions count]) return;
+    TerminalSession *prev = (_activeIndex >= 0 && _activeIndex < (NSInteger)[_sessions count])
+        ? [_sessions objectAtIndex:(NSUInteger)_activeIndex] : nil;
     _activeIndex = idx;
     TerminalSession *sess = [_sessions objectAtIndex:(NSUInteger)idx];
+    if (prev && prev != sess) [prev sendFocusEvent:NO];
     [sess clearUnreadBell];
     if (!sess.hasExited) [sess refreshSmartTitle];
     _terminalView.session = sess;
+    if (prev != sess) [sess sendFocusEvent:YES];
     [self rebuildTabButtons];
 }
 
@@ -377,6 +383,13 @@ static const CGFloat kTabBarHeight = 30.0f;
 
 - (void)refreshActiveView {
     [_terminalView refreshDisplay];
+}
+
+- (void)setApplicationFocused:(BOOL)focused {
+    if (_activeIndex >= 0 && _activeIndex < (NSInteger)[_sessions count]) {
+        TerminalSession *active = [_sessions objectAtIndex:(NSUInteger)_activeIndex];
+        [active sendFocusEvent:focused];
+    }
 }
 
 - (void)newTabTapped {
@@ -491,7 +504,7 @@ static const CGFloat kTabBarHeight = 30.0f;
         return @{
             @"ok": @YES,
             @"pong": @YES,
-            @"version": @"2.1",
+            @"version": @"2.2",
             @"tabs": @([_sessions count]),
             @"configDir": [AppSettings sharedSettings].activeConfigDir,
         };
@@ -753,6 +766,49 @@ requestClipboardReadForSelection:(char)selection
 - (void)terminalViewRequestPrevTab:(TerminalView *)view {
     if ([_sessions count] > 1) {
         [self selectSessionAtIndex:(_activeIndex - 1 + (NSInteger)[_sessions count]) % (NSInteger)[_sessions count]];
+    }
+}
+
+static NSString *ShellSingleQuote(NSString *s) {
+    return [NSString stringWithFormat:@"'%@'",
+            [s stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
+}
+
+- (void)terminalView:(TerminalView *)view openFileURL:(NSURL *)url {
+    NSString *host = url.host;
+    if ([host length] > 0 && [host caseInsensitiveCompare:@"localhost"] != NSOrderedSame) {
+        char localHost[256];
+        memset(localHost, 0, sizeof(localHost));
+        gethostname(localHost, sizeof(localHost) - 1);
+        NSString *lh = [NSString stringWithUTF8String:localHost];
+        BOOL matches = lh && ([host caseInsensitiveCompare:lh] == NSOrderedSame ||
+                              [host caseInsensitiveCompare:[lh stringByDeletingPathExtension]] == NSOrderedSame);
+        if (!matches) {
+            [SkeuoHUD showInView:self.view text:host duration:1.5];
+            return;
+        }
+    }
+
+    NSString *path = url.path;
+    if (!path || [path length] == 0) return;
+
+    struct stat st;
+    if (stat([path fileSystemRepresentation], &st) != 0) {
+        [SkeuoHUD showInView:self.view text:[path lastPathComponent] duration:1.5];
+        return;
+    }
+
+    int c = 80, r = 24;
+    [_terminalView estimatedCols:&c rows:&r];
+
+    if (S_ISDIR(st.st_mode)) {
+        NSString *cmd = [NSString stringWithFormat:@"cd %@", ShellSingleQuote(path)];
+        [self addSessionWithCommand:cmd cwd:path title:nil cols:c rows:r skipLayout:NO];
+    } else {
+        NSString *parent = [path stringByDeletingLastPathComponent];
+        NSString *cmd = [NSString stringWithFormat:@"cd %@ && \"${EDITOR:-less}\" %@",
+                         ShellSingleQuote(parent), ShellSingleQuote(path)];
+        [self addSessionWithCommand:cmd cwd:parent title:nil cols:c rows:r skipLayout:NO];
     }
 }
 

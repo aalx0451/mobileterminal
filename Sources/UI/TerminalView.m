@@ -216,6 +216,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     CGColorRef _bgCG;
     CGColorRef _cursorCG;
     CGColorRef _modCursorCG;
+    CGColorRef _linkCG;
     CGColorRef _lastTrueCG;
     uint32_t _lastTrueRGB;
     BOOL _hasLastTrueCG;
@@ -414,6 +415,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     if (_fgCG) { CGColorRelease(_fgCG); _fgCG = NULL; }
     if (_bgCG) { CGColorRelease(_bgCG); _bgCG = NULL; }
     if (_cursorCG) { CGColorRelease(_cursorCG); _cursorCG = NULL; }
+    if (_linkCG) { CGColorRelease(_linkCG); _linkCG = NULL; }
     if (_lastTrueCG) { CGColorRelease(_lastTrueCG); _lastTrueCG = NULL; }
     _hasLastTrueCG = NO;
     if (_lastDimCG) { CGColorRelease(_lastDimCG); _lastDimCG = NULL; }
@@ -441,6 +443,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     _fgCG = CreateCGColorRGB(_rgbSpace, fgRGB, 1.0f);
     _bgCG = CreateCGColorRGB(_rgbSpace, bgRGB, 1.0f);
     _cursorCG = CreateCGColorRGB(_rgbSpace, curRGB, 1.0f);
+    _linkCG = CreateCGColorRGB(_rgbSpace, theme.isDark ? 0x5FA8FFu : 0x1A63E0u, 1.0f);
 
     for (int i = 0; i < 256; i++) {
         uint32_t rgb;
@@ -762,7 +765,13 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 - (void)onBlinkTick:(NSTimer *)timer {
     _blinkTick++;
     BOOL changed = NO;
+    BOOL toggleBlink = ((_blinkTick % 2) == 0);
+    if (toggleBlink) _blinkOn = !_blinkOn;
+
     int curX = -1, curY = -1;
+    int rows = 0;
+    BOOL blinkRows[256];
+    BOOL anyBlinkRow = NO;
     AppSettings *s = [AppSettings sharedSettings];
     if (_session) {
         vt_term_t *vt = _session.vt;
@@ -771,6 +780,14 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
         BOOL shouldCursorBlink = s.cursorBlink && vt_term_cursor_blink(vt) && vis;
         curX = vt_term_cursor_x(vt);
         curY = vt_term_cursor_y(vt);
+        if (toggleBlink) {
+            rows = vt_term_rows(vt);
+            if (rows > 256) rows = 256;
+            for (int r = 0; r < rows; r++) {
+                blinkRows[r] = vt_term_row_has_blink(vt, r);
+                if (blinkRows[r]) anyBlinkRow = YES;
+            }
+        }
         vt_term_unlock(vt);
         if (shouldCursorBlink) {
             _cursorPhaseOn = !_cursorPhaseOn;
@@ -780,11 +797,13 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
             changed = YES;
         }
     }
-    if ((_blinkTick % 2) == 0) {
-        _blinkOn = !_blinkOn;
-    }
     if (changed && curX >= 0 && curY >= 0) {
         [self invalidateCellCol:curX row:curY];
+    }
+    if (anyBlinkRow) {
+        for (int r = 0; r < rows; r++) {
+            if (blinkRows[r]) [self invalidateRow:r];
+        }
     }
 }
 
@@ -959,13 +978,25 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     if (!_session) return;
     vt_term_lock(_session.vt);
     vt_mouse_mode_t mm = vt_term_mouse_mode(_session.vt);
+    int off = vt_term_scrollback_offset(_session.vt);
+    uint16_t linkId = 0;
+    CGPoint pt = [gr locationInView:self];
+    int col = 0, row = 0;
+    if (mm == VT_MOUSE_NONE) {
+        vt_term_unlock(_session.vt);
+        [self pointToCell:pt outCol:&col outRow:&row];
+        vt_term_lock(_session.vt);
+        const vt_cell_t *line = vt_term_row(_session.vt, row - off, NULL);
+        if (line) linkId = line[col].link_id;
+    }
     vt_term_unlock(_session.vt);
     if (mm != VT_MOUSE_NONE) {
-        CGPoint pt = [gr locationInView:self];
-        int col = 0, row = 0;
         [self pointToCell:pt outCol:&col outRow:&row];
         [_session sendMouseEvent:VT_MOUSE_PRESS button:0 col:col row:row mods:0];
         [_session sendMouseEvent:VT_MOUSE_RELEASE button:0 col:col row:row mods:0];
+    } else if (linkId != 0) {
+        NSString *uri = [_session linkURIAtId:linkId];
+        [self openLinkURI:uri];
     }
 }
 
@@ -1191,8 +1222,51 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     }
     int r0, c0, r1, c1;
     [self normalizedSelectionStartRow:&r0 col:&c0 endRow:&r1 col:&c1];
+
+    uint16_t foundLinkId = 0;
+    vt_term_lock(_session.vt);
+    int cols = vt_term_cols(_session.vt);
+    for (int r = r0; r <= r1 && foundLinkId == 0; r++) {
+        const vt_cell_t *line = vt_term_row(_session.vt, r, NULL);
+        if (!line) continue;
+        int sc = (r == r0) ? MAX(0, c0) : 0;
+        int ec = (r == r1) ? MIN(cols - 1, c1) : (cols - 1);
+        for (int c = sc; c <= ec; c++) {
+            if (line[c].link_id != 0) {
+                foundLinkId = line[c].link_id;
+                break;
+            }
+        }
+    }
+    vt_term_unlock(_session.vt);
+
+    if (foundLinkId != 0) {
+        NSString *uri = [_session linkURIAtId:foundLinkId];
+        if (uri && ([uri hasPrefix:@"https://"] || [uri hasPrefix:@"http://"] || [uri hasPrefix:@"file://"])) {
+            _detectedURL = uri;
+            return;
+        }
+    }
     NSString *selText = [_session extractPlainTextFromRow:r0 col:c0 toRow:r1 col:c1];
     _detectedURL = DetectURLInText(selText);
+}
+
+- (void)openLinkURI:(NSString *)uri {
+    if (!uri || [uri length] == 0) return;
+    NSURL *url = [NSURL URLWithString:uri];
+    if (!url) {
+        NSString *enc = [uri stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+        if (enc) url = [NSURL URLWithString:enc];
+    }
+    if (!url) return;
+    NSString *scheme = [[url scheme] lowercaseString];
+    if ([scheme isEqualToString:@"file"]) {
+        if ([self.delegate respondsToSelector:@selector(terminalView:openFileURL:)]) {
+            [self.delegate terminalView:self openFileURL:url];
+        }
+    } else if ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) {
+        [[UIApplication sharedApplication] openURL:url];
+    }
 }
 
 - (BOOL)selectWordAtPoint:(CGPoint)pt {
@@ -1396,8 +1470,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 
 - (void)openURLAction:(id)sender {
     if (_detectedURL) {
-        NSURL *url = [NSURL URLWithString:_detectedURL];
-        if (url) [[UIApplication sharedApplication] openURL:url];
+        [self openLinkURI:_detectedURL];
     }
     [self resetSelection];
 }
@@ -1652,8 +1725,9 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
             int span = (attrs & VT_ATTR_WIDE) ? 2 : 1;
             uint32_t cp = cell->cp;
 
+            BOOL isLink = (cell->link_id != 0);
             BOOL needsFg = (cp > ' ' && !(attrs & VT_ATTR_INVISIBLE) && !((attrs & VT_ATTR_BLINK) && !blinkOn)) ||
-                           (attrs & (VT_ATTR_UNDERLINE | VT_ATTR_UNDERLINE_DBL | VT_ATTR_STRIKE));
+                           (attrs & (VT_ATTR_UNDERLINE_MASK | VT_ATTR_STRIKE)) || isLink;
             if (!needsFg) {
                 c += span;
                 continue;
@@ -1712,17 +1786,54 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
                 }
             }
 
-            if (attrs & (VT_ATTR_UNDERLINE | VT_ATTR_UNDERLINE_DBL | VT_ATTR_STRIKE)) {
+            if ((attrs & (VT_ATTR_UNDERLINE_MASK | VT_ATTR_STRIKE)) || isLink) {
                 FlushGlyphRun(ctx, runFont, runColor, baselineY, runGlyphs, runPos, &runLen);
-                CGContextSetFillColorWithColor(ctx, fgCG);
-                if (attrs & (VT_ATTR_UNDERLINE | VT_ATTR_UNDERLINE_DBL)) {
-                    CGContextFillRect(ctx, CGRectMake(x, baselineY + ulOffset, _cellW * span, px));
-                    if (attrs & VT_ATTR_UNDERLINE_DBL) {
-                        CGContextFillRect(ctx, CGRectMake(x, baselineY + ulOffset + px * 2.0f, _cellW * span, px));
+                CGFloat cw = _cellW * span;
+                BOOL drawCurl = (attrs & VT_ATTR_UNDERLINE_CURL) || (isLink && !(attrs & VT_ATTR_UNDERLINE_MASK));
+                if ((attrs & VT_ATTR_UNDERLINE_MASK) || drawCurl) {
+                    CGColorRef ulCG = (cell->ul_color != VT_COLOR_DEFAULT)
+                        ? [self cgColorForVTCode:cell->ul_color isFg:YES]
+                        : (drawCurl && isLink && !(attrs & VT_ATTR_UNDERLINE_MASK)) ? _linkCG : fgCG;
+                    CGContextSetFillColorWithColor(ctx, ulCG);
+                    CGContextSetStrokeColorWithColor(ctx, ulCG);
+                    CGFloat ulY = baselineY + ulOffset;
+                    if (drawCurl) {
+                        CGFloat amp = MAX(1.2f, MIN(2.2f, _descent * 0.42f));
+                        CGFloat waveY = ulY + amp * 0.5f;
+                        CGFloat seg = MAX(3.0f, cw * 0.5f);
+                        CGContextSaveGState(ctx);
+                        CGContextSetLineWidth(ctx, MAX(px, 1.0f));
+                        CGContextSetLineCap(ctx, kCGLineCapRound);
+                        CGContextSetLineJoin(ctx, kCGLineJoinRound);
+                        CGContextMoveToPoint(ctx, x, waveY);
+                        for (CGFloat wx = x; wx < x + cw; wx += seg) {
+                            CGFloat ex = MIN(x + cw, wx + seg);
+                            CGFloat mid = (wx + ex) * 0.5f;
+                            CGContextAddQuadCurveToPoint(ctx, mid, waveY - amp, ex, waveY);
+                            amp = -amp;
+                        }
+                        CGContextStrokePath(ctx);
+                        CGContextRestoreGState(ctx);
+                    } else if (attrs & VT_ATTR_UNDERLINE_DOT) {
+                        CGFloat step = MAX(2.0f * px, 2.0f);
+                        for (CGFloat dx = x; dx < x + cw; dx += step * 2.0f) {
+                            CGContextFillRect(ctx, CGRectMake(dx, ulY, MIN(step, x + cw - dx), px));
+                        }
+                    } else if (attrs & VT_ATTR_UNDERLINE_DASH) {
+                        CGFloat dash = MAX(3.0f * px, 3.0f);
+                        for (CGFloat dx = x; dx < x + cw; dx += dash * 2.0f) {
+                            CGContextFillRect(ctx, CGRectMake(dx, ulY, MIN(dash, x + cw - dx), px));
+                        }
+                    } else {
+                        CGContextFillRect(ctx, CGRectMake(x, ulY, cw, px));
+                        if (attrs & VT_ATTR_UNDERLINE_DBL) {
+                            CGContextFillRect(ctx, CGRectMake(x, ulY + px * 2.0f, cw, px));
+                        }
                     }
                 }
                 if (attrs & VT_ATTR_STRIKE) {
-                    CGContextFillRect(ctx, CGRectMake(x, y + _cellH * 0.5f, _cellW * span, px));
+                    CGContextSetFillColorWithColor(ctx, fgCG);
+                    CGContextFillRect(ctx, CGRectMake(x, y + _cellH * 0.5f, cw, px));
                 }
             }
             c += span;

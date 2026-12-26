@@ -5,6 +5,7 @@
 - (void)closeAllSessions;
 - (void)stopControlServer;
 - (void)refreshActiveView;
+- (void)setApplicationFocused:(BOOL)focused;
 - (void)applyAllSettings;
 
 @end
