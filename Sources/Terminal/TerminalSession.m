@@ -1,0 +1,930 @@
+#import "TerminalSession.h"
+#import "Settings.h"
+#import "Themes.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pwd.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/sysctl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <util.h>
+
+@interface TerminalSession ()
+{
+    int _tabId;
+    vt_term_t *_vt;
+    int _masterFd;
+    int _wakePipe[2];
+    pid_t _pid;
+    volatile int _closed;
+    volatile BOOL _running;
+    volatile BOOL _hasExited;
+    int _exitStatus;
+    BOOL _hasUnreadBell;
+    volatile BOOL _redrawScheduled;
+    int _cols;
+    int _rows;
+    int _pxW;
+    int _pxH;
+    NSString *_initialCommand;
+    NSString *_initialCwd;
+    uint32_t _paletteOvr[256];
+    BOOL _hasPaletteOvr[256];
+    uint32_t _fgOvr;
+    BOOL _hasFgOvr;
+    uint32_t _bgOvr;
+    BOOL _hasBgOvr;
+    uint32_t _cursorOvr;
+    BOOL _hasCursorOvr;
+    NSUInteger _paletteVersion;
+    NSString *_oscTitle;
+    NSString *_displayTitle;
+    NSString *_fgProcess;
+    NSString *_pendingFg;
+    int _pendingFgCount;
+    NSString *_cwd;
+    NSString *_userHome;
+}
+- (void)handleWritePty:(const char *)data len:(size_t)len;
+- (void)handleTitle:(const char *)title;
+- (void)handleCwd:(const char *)uri;
+- (void)handleBell;
+- (void)handleCopyClipboard:(const char *)utf8 len:(size_t)len;
+- (void)handleReadClipboard:(char)selection;
+- (void)handlePaletteChanged:(int)index rgb:(uint32_t)rgb reset:(BOOL)reset;
+- (void)handleDefaultColorChanged:(int)which rgb:(uint32_t)rgb reset:(BOOL)reset;
+- (BOOL)handleQueryColor:(int)which index:(int)index r:(uint8_t *)r g:(uint8_t *)g b:(uint8_t *)b;
+@end
+
+static void cb_write_pty(void *ctx, const char *data, size_t len) {
+    [(__bridge TerminalSession *)ctx handleWritePty:data len:len];
+}
+static void cb_set_title(void *ctx, const char *title) {
+    [(__bridge TerminalSession *)ctx handleTitle:title];
+}
+static void cb_set_cwd(void *ctx, const char *uri) {
+    [(__bridge TerminalSession *)ctx handleCwd:uri];
+}
+static void cb_bell(void *ctx) {
+    [(__bridge TerminalSession *)ctx handleBell];
+}
+static void cb_copy_clipboard(void *ctx, const char *utf8, size_t len) {
+    [(__bridge TerminalSession *)ctx handleCopyClipboard:utf8 len:len];
+}
+static void cb_read_clipboard(void *ctx, char selection) {
+    [(__bridge TerminalSession *)ctx handleReadClipboard:selection];
+}
+static void cb_palette_changed(void *ctx, int index, uint32_t rgb, bool reset) {
+    [(__bridge TerminalSession *)ctx handlePaletteChanged:index rgb:rgb reset:reset];
+}
+static void cb_default_color_changed(void *ctx, int which, uint32_t rgb, bool reset) {
+    [(__bridge TerminalSession *)ctx handleDefaultColorChanged:which rgb:rgb reset:reset];
+}
+static bool cb_query_color(void *ctx, int which, int index, uint8_t *r, uint8_t *g, uint8_t *b) {
+    return [(__bridge TerminalSession *)ctx handleQueryColor:which index:index r:r g:g b:b];
+}
+
+static void write_all(int fd, const char *data, size_t len) {
+    if (fd < 0 || !data || len == 0) return;
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = write(fd, data + sent, len - sent);
+        if (n > 0) {
+            sent += (size_t)n;
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+}
+
+static BOOL IsShellName(NSString *name) {
+    if (!name || [name length] == 0) return YES;
+    NSString *n = [name lowercaseString];
+    if ([n hasPrefix:@"-"]) n = [n substringFromIndex:1];
+    return [n isEqualToString:@"sh"] ||
+           [n isEqualToString:@"bash"] ||
+           [n isEqualToString:@"zsh"] ||
+           [n isEqualToString:@"dash"] ||
+           [n isEqualToString:@"oksh"] ||
+           [n isEqualToString:@"ksh"] ||
+           [n isEqualToString:@"fish"] ||
+           [n isEqualToString:@"csh"] ||
+           [n isEqualToString:@"tcsh"] ||
+           [n isEqualToString:@"login"];
+}
+
+static NSString *ShortenPath(NSString *path, NSString *home) {
+    if (!path || [path length] == 0) return nil;
+    if ([path hasPrefix:@"file://"]) {
+        NSURL *u = [NSURL URLWithString:path];
+        if (u && u.path) path = u.path;
+    }
+    if ([path hasSuffix:@"/"] && [path length] > 1) {
+        path = [path substringToIndex:[path length] - 1];
+    }
+    if (home && [home length] > 1 && [path isEqualToString:home]) return @"~";
+    if (home && [home length] > 1 && [path hasPrefix:[home stringByAppendingString:@"/"]]) {
+        return [@"~" stringByAppendingString:[path substringFromIndex:[home length]]];
+    }
+    NSArray *parts = [path pathComponents];
+    if ([parts count] > 4) {
+        return [NSString stringWithFormat:@"\u2026/%@/%@",
+                parts[[parts count] - 2], parts[[parts count] - 1]];
+    }
+    return path;
+}
+
+static NSString *LookupProcessName(pid_t pid) {
+    if (pid <= 0) return nil;
+    int mib[3] = { CTL_KERN, KERN_PROCARGS2, pid };
+    size_t sz = 0;
+    if (sysctl(mib, 3, NULL, &sz, NULL, 0) == 0 && sz > sizeof(int) && sz < 131072) {
+        char *buf = (char *)malloc(sz);
+        if (buf) {
+            if (sysctl(mib, 3, buf, &sz, NULL, 0) == 0 && sz > sizeof(int)) {
+                const char *execp = buf + sizeof(int);
+                const char *end = buf + sz;
+                const char *base = execp;
+                for (const char *p = execp; p < end && *p != '\0'; p++) {
+                    if (*p == '/') base = p + 1;
+                }
+                if (base < end && *base != '\0') {
+                    NSString *res = [NSString stringWithUTF8String:base];
+                    free(buf);
+                    if ([res length] > 0) return res;
+                }
+            }
+            free(buf);
+        }
+    }
+    int pmib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, pid };
+    struct kinfo_proc kp;
+    memset(&kp, 0, sizeof(kp));
+    sz = sizeof(kp);
+    if (sysctl(pmib, 4, &kp, &sz, NULL, 0) == 0 && sz == sizeof(kp) && kp.kp_proc.p_comm[0] != '\0') {
+        return [NSString stringWithUTF8String:kp.kp_proc.p_comm];
+    }
+    return nil;
+}
+
+static void set_cloexec_fd(int fd) {
+    if (fd < 0) return;
+    int fl = fcntl(fd, F_GETFD);
+    if (fl >= 0) fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
+}
+
+static void set_nonblock_fd(int fd) {
+    if (fd < 0) return;
+    int fl = fcntl(fd, F_GETFL);
+    if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+}
+
+static void close_inherited_fds(void) {
+    int maxfd = getdtablesize();
+    if (maxfd <= 0 || maxfd > 1024) maxfd = 1024;
+    for (int fd = 3; fd < maxfd; fd++) {
+        close(fd);
+    }
+}
+
+/* Resolved before forkpty so the child stays async-signal-safe. */
+typedef struct {
+    BOOL userExists;
+    uid_t myUid;
+    uid_t targetUid;
+    char user[128];
+    char home[512];
+    char shell[256];
+    char cwd[1024];
+    char envTerm[64];
+    char envColorTerm[64];
+    char envPath[256];
+    char envSock[128];
+    char envTab[32];
+    char envHome[544];
+    char envUser[160];
+    char envLogname[160];
+    char envShell[288];
+} SpawnConfig;
+
+static void exec_prepared_shell(const SpawnConfig *cfg) {
+    close_inherited_fds();
+
+    if (!cfg->userExists) {
+        const char *msg = "\r\n\x1b[31mUser does not exist.\x1b[0m\r\n";
+        (void)write(STDERR_FILENO, msg, strlen(msg));
+        _exit(1);
+    }
+
+    const char *envp[12];
+    int ei = 0;
+    envp[ei++] = cfg->envTerm;
+    envp[ei++] = cfg->envColorTerm;
+    envp[ei++] = cfg->envPath;
+    envp[ei++] = cfg->envSock;
+    envp[ei++] = cfg->envTab;
+
+    if (cfg->targetUid != cfg->myUid) {
+        envp[ei] = NULL;
+        char *const login_argv[] = { "login", (char *)cfg->user, NULL };
+        char *const su_argv[]    = { "su", "-", (char *)cfg->user, NULL };
+        if (access("/usr/bin/login", X_OK) == 0) execve("/usr/bin/login", login_argv, (char *const *)envp);
+        if (access("/bin/login", X_OK) == 0)     execve("/bin/login", login_argv, (char *const *)envp);
+        if (access("/usr/bin/su", X_OK) == 0)    execve("/usr/bin/su", su_argv, (char *const *)envp);
+        const char *msg = "\r\n\x1b[31mlogin utility unavailable.\x1b[0m\r\n";
+        (void)write(STDERR_FILENO, msg, strlen(msg));
+        _exit(1);
+    }
+
+    envp[ei++] = cfg->envHome;
+    envp[ei++] = cfg->envUser;
+    envp[ei++] = cfg->envLogname;
+    envp[ei++] = cfg->envShell;
+    envp[ei] = NULL;
+
+    (void)chdir(cfg->cwd[0] ? cfg->cwd : cfg->home);
+
+    char *const login_argv[] = { "login", "-fp", (char *)cfg->user, NULL };
+    if (access("/usr/bin/login", X_OK) == 0) execve("/usr/bin/login", login_argv, (char *const *)envp);
+    if (access("/bin/login", X_OK) == 0)     execve("/bin/login", login_argv, (char *const *)envp);
+
+    if (cfg->shell[0] && access(cfg->shell, X_OK) == 0) {
+        char *const sh_argv[] = { (char *)cfg->shell, "-l", NULL };
+        execve(cfg->shell, sh_argv, (char *const *)envp);
+    }
+    if (access("/usr/bin/bash", X_OK) == 0) {
+        char *const bash_argv[] = { "-bash", NULL };
+        execve("/usr/bin/bash", bash_argv, (char *const *)envp);
+    }
+    char *const sh_argv[] = { "-sh", NULL };
+    execve("/bin/sh", sh_argv, (char *const *)envp);
+    _exit(127);
+}
+
+@implementation TerminalSession
+
+- (int)tabId { return _tabId; }
+- (vt_term_t *)vt { return _vt; }
+- (BOOL)running { return _running; }
+- (BOOL)hasExited { return _hasExited; }
+- (int)exitStatus { return _exitStatus; }
+- (BOOL)hasUnreadBell { return _hasUnreadBell; }
+- (pid_t)childPid { return _pid; }
+- (NSString *)oscTitle { return _oscTitle ?: @""; }
+- (NSString *)displayTitle { return _displayTitle ?: NSLocalizedString(@"TAB_TERMINAL", nil); }
+- (NSString *)foregroundProcess { return _fgProcess ?: @""; }
+- (NSString *)cwd { return _cwd ?: @""; }
+- (NSUInteger)paletteVersion { return _paletteVersion; }
+- (uint32_t *)paletteOverrides { return _paletteOvr; }
+- (BOOL *)hasPaletteOverrides { return _hasPaletteOvr; }
+- (uint32_t)fgOverride { return _fgOvr; }
+- (BOOL)hasFgOverride { return _hasFgOvr; }
+- (uint32_t)bgOverride { return _bgOvr; }
+- (BOOL)hasBgOverride { return _hasBgOvr; }
+- (uint32_t)cursorOverride { return _cursorOvr; }
+- (BOOL)hasCursorOverride { return _hasCursorOvr; }
+
+- (instancetype)initWithTabId:(int)tabId
+                         cols:(int)cols
+                         rows:(int)rows
+                scrollbackMax:(int)scrollbackMax
+               initialCommand:(NSString *)cmd
+                   initialCwd:(NSString *)cwd {
+    self = [super init];
+    if (self) {
+        _tabId = tabId;
+        _masterFd = -1;
+        _wakePipe[0] = -1;
+        _wakePipe[1] = -1;
+        _pid = -1;
+        _cols = cols < 2 ? 80 : cols;
+        _rows = rows < 1 ? 24 : rows;
+        _initialCommand = [cmd copy];
+        _initialCwd = [cwd copy];
+        _displayTitle = NSLocalizedString(@"TAB_TERMINAL", nil);
+
+        vt_callbacks_t cb;
+        memset(&cb, 0, sizeof(cb));
+        cb.ctx = (__bridge void *)self;
+        cb.write_pty = cb_write_pty;
+        cb.set_title = cb_set_title;
+        cb.set_icon_title = cb_set_title;
+        cb.set_cwd = cb_set_cwd;
+        cb.bell = cb_bell;
+        cb.copy_clipboard = cb_copy_clipboard;
+        cb.read_clipboard = cb_read_clipboard;
+        cb.palette_changed = cb_palette_changed;
+        cb.default_color_changed = cb_default_color_changed;
+        cb.query_color = cb_query_color;
+
+        _vt = vt_term_new(_cols, _rows, scrollbackMax, &cb);
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [self close];
+    if (_wakePipe[0] >= 0) { close(_wakePipe[0]); _wakePipe[0] = -1; }
+    if (_wakePipe[1] >= 0) { close(_wakePipe[1]); _wakePipe[1] = -1; }
+    if (_vt) {
+        vt_term_free(_vt);
+        _vt = NULL;
+    }
+}
+
+- (void)clearUnreadBell {
+    _hasUnreadBell = NO;
+}
+
+- (void)start {
+    if (_running) return;
+    _closed = NO;
+    _hasExited = NO;
+    _exitStatus = 0;
+
+    struct winsize ws;
+    memset(&ws, 0, sizeof(ws));
+    ws.ws_col = (unsigned short)_cols;
+    ws.ws_row = (unsigned short)_rows;
+    ws.ws_xpixel = (unsigned short)_pxW;
+    ws.ws_ypixel = (unsigned short)_pxH;
+
+    AppSettings *s = [AppSettings sharedSettings];
+    NSString *user = [s.loginUser length] ? s.loginUser : @"mobile";
+    struct passwd *pw = getpwnam([user UTF8String]);
+    _userHome = (pw && pw->pw_dir) ? [NSString stringWithUTF8String:pw->pw_dir] : @"/var/mobile";
+
+    SpawnConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.myUid = getuid();
+    cfg.userExists = (pw != NULL);
+    if (pw) {
+        cfg.targetUid = pw->pw_uid;
+        strncpy(cfg.user, pw->pw_name ? pw->pw_name : [user UTF8String], sizeof(cfg.user) - 1);
+        strncpy(cfg.home, (pw->pw_dir && pw->pw_dir[0]) ? pw->pw_dir : "/var/mobile", sizeof(cfg.home) - 1);
+        strncpy(cfg.shell, (pw->pw_shell && pw->pw_shell[0]) ? pw->pw_shell : "/bin/sh", sizeof(cfg.shell) - 1);
+    } else {
+        strncpy(cfg.user, [user UTF8String], sizeof(cfg.user) - 1);
+    }
+    if (_initialCwd && [_initialCwd length] > 0) {
+        strncpy(cfg.cwd, [_initialCwd UTF8String], sizeof(cfg.cwd) - 1);
+    }
+    snprintf(cfg.envTerm, sizeof(cfg.envTerm), "TERM=xterm-256color");
+    snprintf(cfg.envColorTerm, sizeof(cfg.envColorTerm), "COLORTERM=truecolor");
+    snprintf(cfg.envPath, sizeof(cfg.envPath), "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+    snprintf(cfg.envSock, sizeof(cfg.envSock), "MTERM_SOCKET=%s", [[s activeSocketPath] UTF8String]);
+    snprintf(cfg.envTab, sizeof(cfg.envTab), "MTERM_TAB_ID=%d", _tabId);
+    snprintf(cfg.envHome, sizeof(cfg.envHome), "HOME=%s", cfg.home);
+    snprintf(cfg.envUser, sizeof(cfg.envUser), "USER=%s", cfg.user);
+    snprintf(cfg.envLogname, sizeof(cfg.envLogname), "LOGNAME=%s", cfg.user);
+    snprintf(cfg.envShell, sizeof(cfg.envShell), "SHELL=%s", cfg.shell);
+
+    if (_wakePipe[0] >= 0) { close(_wakePipe[0]); _wakePipe[0] = -1; }
+    if (_wakePipe[1] >= 0) { close(_wakePipe[1]); _wakePipe[1] = -1; }
+    if (pipe(_wakePipe) == 0) {
+        set_cloexec_fd(_wakePipe[0]);
+        set_cloexec_fd(_wakePipe[1]);
+        set_nonblock_fd(_wakePipe[0]);
+        set_nonblock_fd(_wakePipe[1]);
+    } else {
+        _wakePipe[0] = -1;
+        _wakePipe[1] = -1;
+    }
+
+    int master = -1;
+    pid_t pid = forkpty(&master, NULL, NULL, &ws);
+    if (pid < 0) {
+        const char *msg = "\r\n\x1b[31mFailed to fork child process.\x1b[0m\r\n";
+        vt_term_lock(_vt);
+        vt_term_feed(_vt, msg, strlen(msg));
+        vt_term_unlock(_vt);
+        _hasExited = YES;
+        _exitStatus = -1;
+        [self scheduleRedraw];
+        return;
+    }
+    if (pid == 0) {
+        exec_prepared_shell(&cfg);
+    }
+
+    set_cloexec_fd(master);
+    _masterFd = master;
+    _pid = pid;
+    _running = YES;
+    _displayTitle = [user isEqualToString:@"mobile"] ? @"~" : user;
+
+    [NSThread detachNewThreadSelector:@selector(ioLoop:) toTarget:self withObject:nil];
+
+    NSString *cmd = _initialCommand;
+    if (cmd && [cmd length] > 0 && pw && pw->pw_uid == getuid()) {
+        struct stat st;
+        const char *cstr = [cmd UTF8String];
+        if (stat(cstr, &st) == 0 && S_ISDIR(st.st_mode)) {
+            NSString *cdCmd = [NSString stringWithFormat:@"cd '%@'\r",
+                [cmd stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
+            [self writeString:cdCmd];
+        } else {
+            [self writeString:[cmd stringByAppendingString:@"\r"]];
+        }
+    }
+}
+
+- (void)restart {
+    id<TerminalSessionDelegate> savedDelegate = self.delegate;
+    [self close];
+    self.delegate = savedDelegate;
+    vt_term_lock(_vt);
+    vt_term_reset(_vt, true);
+    vt_term_unlock(_vt);
+    memset(_hasPaletteOvr, 0, sizeof(_hasPaletteOvr));
+    _hasFgOvr = NO;
+    _hasBgOvr = NO;
+    _hasCursorOvr = NO;
+    _paletteVersion++;
+    _oscTitle = nil;
+    _overrideTitle = nil;
+    _fgProcess = nil;
+    _cwd = nil;
+    _initialCommand = nil;
+    _hasUnreadBell = NO;
+    [self start];
+    [self scheduleRedraw];
+    if ([self.delegate respondsToSelector:@selector(terminalSessionTitleChanged:title:)]) {
+        [self.delegate terminalSessionTitleChanged:self title:[self displayTitle]];
+    }
+}
+
+- (void)close {
+    if (!__sync_bool_compare_and_swap(&_closed, 0, 1)) return;
+    _running = NO;
+    self.delegate = nil;
+
+    if (_wakePipe[1] >= 0) {
+        char b = 1;
+        (void)write(_wakePipe[1], &b, 1);
+    }
+
+    int fd = _masterFd;
+    _masterFd = -1;
+    pid_t pid = _pid;
+    _pid = -1;
+
+    if (pid > 0) {
+        if (killpg(pid, SIGHUP) != 0) kill(pid, SIGHUP);
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+            int st = 0;
+            for (int i = 0; i < 6; i++) {
+                pid_t r = waitpid(pid, &st, WNOHANG);
+                if (r == pid || (r < 0 && errno == ECHILD)) return;
+                usleep(50000);
+            }
+            if (killpg(pid, SIGKILL) != 0) kill(pid, SIGKILL);
+            (void)waitpid(pid, &st, WNOHANG);
+        });
+    }
+    if (fd >= 0) {
+        close(fd);
+    }
+}
+
+- (void)ioLoop:(id)unused {
+    @autoreleasepool {
+        char buf[16384];
+        int fd = _masterFd;
+        int wfd = _wakePipe[0];
+
+        while (!_closed && fd >= 0) {
+            struct pollfd fds[2];
+            nfds_t nfds = 0;
+            fds[nfds].fd = fd;
+            fds[nfds].events = POLLIN;
+            fds[nfds].revents = 0;
+            nfds++;
+            if (wfd >= 0) {
+                fds[nfds].fd = wfd;
+                fds[nfds].events = POLLIN;
+                fds[nfds].revents = 0;
+                nfds++;
+            }
+
+            int pr = poll(fds, nfds, 200);
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (pr == 0) continue;
+            if (nfds > 1 && (fds[1].revents & (POLLIN | POLLHUP | POLLERR))) break;
+            if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+                ssize_t n = read(fd, buf, sizeof(buf));
+                if (n > 0) {
+                    if (_closed) break;
+                    vt_term_lock(_vt);
+                    vt_term_feed(_vt, buf, (size_t)n);
+                    bool sync = vt_term_sync_output(_vt);
+                    vt_term_unlock(_vt);
+                    if (!sync) [self scheduleRedraw];
+                } else if (n < 0 && errno == EINTR) {
+                    continue;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        if (_closed) return;
+
+        int exitStatus = 0;
+        pid_t pid = _pid;
+        if (pid > 0) {
+            int st = 0;
+            for (int i = 0; i < 20; i++) {
+                pid_t r = waitpid(pid, &st, WNOHANG);
+                if (r == pid) {
+                    if (WIFEXITED(st)) exitStatus = WEXITSTATUS(st);
+                    else if (WIFSIGNALED(st)) exitStatus = 128 + WTERMSIG(st);
+                    break;
+                }
+                if (r < 0 && errno == ECHILD) break;
+                if (_closed) break;
+                usleep(25000);
+            }
+            (void)__sync_bool_compare_and_swap(&_pid, pid, -1);
+        }
+
+        int curFd = _masterFd;
+        if (curFd >= 0 && curFd == fd && __sync_bool_compare_and_swap(&_masterFd, curFd, -1)) {
+            close(curFd);
+        }
+        _running = NO;
+
+        if (!_closed) {
+            _hasExited = YES;
+            _exitStatus = exitStatus;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (self->_closed) return;
+                [self scheduleRedraw];
+                if ([self.delegate respondsToSelector:@selector(terminalSessionDidExit:status:)]) {
+                    [self.delegate terminalSessionDidExit:self status:exitStatus];
+                }
+            });
+        }
+    }
+}
+
+- (void)refreshSmartTitle {
+    if (_overrideTitle && [_overrideTitle length] > 0) {
+        if (![_displayTitle isEqualToString:_overrideTitle]) {
+            _displayTitle = [_overrideTitle copy];
+            if ([self.delegate respondsToSelector:@selector(terminalSessionTitleChanged:title:)])
+                [self.delegate terminalSessionTitleChanged:self title:_displayTitle];
+        }
+        return;
+    }
+
+    NSString *fg = nil;
+    if (_masterFd >= 0 && _running) {
+        pid_t pg = tcgetpgrp(_masterFd);
+        if (pg > 0) fg = LookupProcessName(pg);
+        if (!fg && _pid > 0) fg = LookupProcessName(_pid);
+    }
+
+    BOOL fgIsShell = IsShellName(fg);
+    if (!fgIsShell && fg && ![fg isEqualToString:_fgProcess]) {
+        if ([fg isEqualToString:_pendingFg]) {
+            _pendingFgCount++;
+        } else {
+            _pendingFg = [fg copy];
+            _pendingFgCount = 1;
+        }
+        if (_pendingFgCount < 2) {
+            return;
+        }
+    }
+    _pendingFg = nil;
+    _pendingFgCount = 0;
+    _fgProcess = fg;
+
+    NSString *next = nil;
+    if (_hasExited) {
+        next = _fgProcess ?: NSLocalizedString(@"TAB_EXITED", nil);
+    } else if (fg && !fgIsShell) {
+        next = (_oscTitle && [_oscTitle length] > 0) ? _oscTitle : fg;
+    } else {
+        if (_cwd && [_cwd length] > 0) next = ShortenPath(_cwd, _userHome);
+        if (!next && _oscTitle && [_oscTitle length] > 0) next = _oscTitle;
+        if (!next) next = fg ?: NSLocalizedString(@"TAB_SHELL", nil);
+    }
+
+    if (next && ![next isEqualToString:_displayTitle]) {
+        _displayTitle = [next copy];
+        if ([self.delegate respondsToSelector:@selector(terminalSessionTitleChanged:title:)]) {
+            [self.delegate terminalSessionTitleChanged:self title:_displayTitle];
+        }
+    }
+}
+
+- (void)scheduleRedraw {
+    if (_redrawScheduled) return;
+    _redrawScheduled = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_redrawScheduled = NO;
+        if ([self.delegate respondsToSelector:@selector(terminalSessionNeedsRedraw:)]) {
+            [self.delegate terminalSessionNeedsRedraw:self];
+        }
+    });
+}
+
+- (void)resizeCols:(int)cols rows:(int)rows pixelWidth:(int)pxW pixelHeight:(int)pxH {
+    if (cols < 2) cols = 2;
+    if (rows < 1) rows = 1;
+    if (cols == _cols && rows == _rows && pxW == _pxW && pxH == _pxH) return;
+    _cols = cols;
+    _rows = rows;
+    _pxW = pxW;
+    _pxH = pxH;
+
+    vt_term_lock(_vt);
+    vt_term_resize(_vt, cols, rows);
+    vt_term_unlock(_vt);
+
+    if (_masterFd >= 0) {
+        struct winsize ws;
+        memset(&ws, 0, sizeof(ws));
+        ws.ws_col = (unsigned short)cols;
+        ws.ws_row = (unsigned short)rows;
+        ws.ws_xpixel = (unsigned short)(pxW > 0 ? pxW : 0);
+        ws.ws_ypixel = (unsigned short)(pxH > 0 ? pxH : 0);
+        ioctl(_masterFd, TIOCSWINSZ, &ws);
+    }
+}
+
+- (void)writeBytes:(const char *)bytes length:(size_t)len {
+    if (_masterFd >= 0 && bytes && len > 0) write_all(_masterFd, bytes, len);
+}
+
+- (void)writeString:(NSString *)str {
+    if (!str || [str length] == 0) return;
+    NSData *data = [str dataUsingEncoding:NSUTF8StringEncoding];
+    if (data && [data length] > 0) [self writeBytes:(const char *)[data bytes] length:[data length]];
+}
+
+- (void)sendPasteString:(NSString *)str {
+    if (!str || [str length] == 0) return;
+    BOOL bracket = NO;
+    vt_term_lock(_vt);
+    bracket = vt_term_bracketed_paste(_vt);
+    vt_term_unlock(_vt);
+
+    NSString *normalized = [str stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\r"];
+    normalized = [normalized stringByReplacingOccurrencesOfString:@"\n" withString:@"\r"];
+
+    if (bracket) {
+        [self writeBytes:"\x1b[200~" length:6];
+        [self writeString:normalized];
+        [self writeBytes:"\x1b[201~" length:6];
+    } else {
+        [self writeString:normalized];
+    }
+}
+
+- (void)sendKey:(vt_key_t)key mods:(unsigned)mods {
+    char buf[32];
+    vt_term_lock(_vt);
+    size_t len = vt_term_encode_key(_vt, key, mods, true, buf, sizeof(buf));
+    vt_term_unlock(_vt);
+    if (len > 0) [self writeBytes:buf length:len];
+}
+
+- (void)sendMouseEvent:(vt_mouse_event_t)ev button:(int)button col:(int)col row:(int)row mods:(unsigned)mods {
+    char buf[64];
+    vt_term_lock(_vt);
+    size_t len = vt_term_encode_mouse(_vt, ev, button, col, row, mods, buf, sizeof(buf));
+    vt_term_unlock(_vt);
+    if (len > 0) [self writeBytes:buf length:len];
+}
+
+- (void)setScrollbackMax:(int)scrollbackMax {
+    vt_term_lock(_vt);
+    vt_term_set_scrollback_max(_vt, scrollbackMax);
+    vt_term_unlock(_vt);
+}
+
+- (void)handleWritePty:(const char *)data len:(size_t)len {
+    if (_masterFd >= 0 && data && len > 0) write_all(_masterFd, data, len);
+}
+
+- (void)handleTitle:(const char *)title {
+    NSString *str = [NSString stringWithUTF8String:title];
+    if (!str) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_oscTitle = [str copy];
+        [self refreshSmartTitle];
+    });
+}
+
+- (void)handleCwd:(const char *)uri {
+    NSString *str = [NSString stringWithUTF8String:uri];
+    if (!str) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_cwd = [str copy];
+        [self refreshSmartTitle];
+    });
+}
+
+- (void)handleBell {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_hasUnreadBell = YES;
+        if ([self.delegate respondsToSelector:@selector(terminalSessionBell:)])
+            [self.delegate terminalSessionBell:self];
+    });
+}
+
+static size_t b64_encode(const uint8_t *src, size_t len, char *dst) {
+    static const char tbl[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t i = 0, o = 0;
+    while (i + 2 < len) {
+        uint32_t v = ((uint32_t)src[i] << 16) | ((uint32_t)src[i + 1] << 8) | src[i + 2];
+        dst[o++] = tbl[(v >> 18) & 0x3F];
+        dst[o++] = tbl[(v >> 12) & 0x3F];
+        dst[o++] = tbl[(v >> 6) & 0x3F];
+        dst[o++] = tbl[v & 0x3F];
+        i += 3;
+    }
+    if (i < len) {
+        uint32_t v = (uint32_t)src[i] << 16;
+        if (i + 1 < len) v |= (uint32_t)src[i + 1] << 8;
+        dst[o++] = tbl[(v >> 18) & 0x3F];
+        dst[o++] = tbl[(v >> 12) & 0x3F];
+        dst[o++] = (i + 1 < len) ? tbl[(v >> 6) & 0x3F] : '=';
+        dst[o++] = '=';
+    }
+    dst[o] = '\0';
+    return o;
+}
+
+- (void)sendClipboardReadReplyForSelection:(char)selection {
+    NSString *text = [[UIPasteboard generalPasteboard] string] ?: @"";
+    NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
+    size_t len = [utf8 length];
+    size_t b64Cap = ((len + 2) / 3) * 4 + 1;
+    char *b64 = (char *)malloc(b64Cap);
+    if (!b64) return;
+    size_t b64Len = len > 0 ? b64_encode((const uint8_t *)[utf8 bytes], len, b64) : 0;
+
+    char sel = (selection >= 'a' && selection <= 'z') ? selection : 'c';
+    char prefix[8];
+    int plen = snprintf(prefix, sizeof(prefix), "\x1b]52;%c;", sel);
+    [self writeBytes:prefix length:(size_t)plen];
+    if (b64Len > 0) [self writeBytes:b64 length:b64Len];
+    [self writeBytes:"\x1b\\" length:2];
+    free(b64);
+}
+
+- (void)handleCopyClipboard:(const char *)utf8 len:(size_t)len {
+    NSData *data = [NSData dataWithBytes:utf8 length:len];
+    NSString *str = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!str) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[UIPasteboard generalPasteboard] setString:str];
+    });
+}
+
+- (void)handleReadClipboard:(char)selection {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_closed) return;
+        ClipboardReadMode mode = [AppSettings sharedSettings].clipboardReadMode;
+        if (mode == ClipboardReadDeny) {
+            return;
+        }
+        if (mode == ClipboardReadAllow) {
+            [self sendClipboardReadReplyForSelection:selection];
+            return;
+        }
+        if ([self.delegate respondsToSelector:@selector(terminalSession:requestClipboardReadForSelection:decision:)]) {
+            __weak typeof(self) weakSelf = self;
+            [self.delegate terminalSession:self
+            requestClipboardReadForSelection:selection
+                                   decision:^(BOOL allow) {
+                TerminalSession *strongSelf = weakSelf;
+                if (!strongSelf || strongSelf->_closed || !allow) return;
+                [strongSelf sendClipboardReadReplyForSelection:selection];
+            }];
+        }
+    });
+}
+
+- (void)handlePaletteChanged:(int)index rgb:(uint32_t)rgb reset:(BOOL)reset {
+    if (reset) {
+        if (index < 0) memset(_hasPaletteOvr, 0, sizeof(_hasPaletteOvr));
+        else if (index < 256) _hasPaletteOvr[index] = NO;
+    } else if (index >= 0 && index < 256) {
+        _paletteOvr[index] = rgb & 0xFFFFFFu;
+        _hasPaletteOvr[index] = YES;
+    }
+    _paletteVersion++;
+}
+
+- (void)handleDefaultColorChanged:(int)which rgb:(uint32_t)rgb reset:(BOOL)reset {
+    if (which == 10) { _hasFgOvr = !reset; _fgOvr = rgb & 0xFFFFFFu; }
+    else if (which == 11) { _hasBgOvr = !reset; _bgOvr = rgb & 0xFFFFFFu; }
+    else if (which == 12) { _hasCursorOvr = !reset; _cursorOvr = rgb & 0xFFFFFFu; }
+    _paletteVersion++;
+}
+
+- (BOOL)handleQueryColor:(int)which index:(int)index r:(uint8_t *)r g:(uint8_t *)g b:(uint8_t *)b {
+    TerminalTheme *theme = [TerminalTheme themeAtIndex:[AppSettings sharedSettings].themeIndex];
+    uint32_t rgb = 0;
+    if (which == 10) rgb = _hasFgOvr ? _fgOvr : [theme foregroundRGB];
+    else if (which == 11) rgb = _hasBgOvr ? _bgOvr : [theme backgroundRGB];
+    else if (which == 12) rgb = _hasCursorOvr ? _cursorOvr : [theme cursorRGB];
+    else if (which == 4 && index >= 0 && index < 256) {
+        if (_hasPaletteOvr[index]) rgb = _paletteOvr[index];
+        else if (index < 16) rgb = [theme ansiRGBAtIndex:index];
+        else rgb = [TerminalTheme xterm256RGBAtIndex:index];
+    } else return NO;
+    [TerminalTheme rgbFromColorCode:rgb r:r g:g b:b];
+    return YES;
+}
+
+- (NSString *)extractPlainTextFromRow:(int)startRow col:(int)startCol
+                                toRow:(int)endRow col:(int)endCol {
+    if (startRow > endRow || (startRow == endRow && startCol > endCol)) {
+        int tr = startRow, tc = startCol;
+        startRow = endRow; startCol = endCol;
+        endRow = tr; endCol = tc;
+    }
+    NSMutableString *result = [NSMutableString string];
+    unichar buf[256];
+    vt_term_lock(_vt);
+    int cols = vt_term_cols(_vt);
+    for (int r = startRow; r <= endRow; r++) {
+        bool wrapped = false;
+        const vt_cell_t *line = vt_term_row(_vt, r, &wrapped);
+        if (!line) continue;
+        int c0 = (r == startRow) ? MAX(0, startCol) : 0;
+        int c1 = (r == endRow) ? MIN(cols - 1, endCol) : (cols - 1);
+        NSMutableString *lineStr = [NSMutableString stringWithCapacity:(NSUInteger)(c1 - c0 + 1)];
+        CFIndex blen = 0;
+        for (int c = c0; c <= c1; c++) {
+            const vt_cell_t *cell = &line[c];
+            if (cell->attrs & VT_ATTR_WIDE_CONT) continue;
+            if (blen + 4 >= (CFIndex)(sizeof(buf) / sizeof(buf[0]))) {
+                CFStringAppendCharacters((__bridge CFMutableStringRef)lineStr, buf, blen);
+                blen = 0;
+            }
+            uint32_t cp = cell->cp ? cell->cp : ' ';
+            if (cp <= 0xFFFF) {
+                buf[blen++] = (unichar)cp;
+            } else {
+                uint32_t v = cp - 0x10000;
+                buf[blen++] = (unichar)(0xD800 + (v >> 10));
+                buf[blen++] = (unichar)(0xDC00 + (v & 0x3FF));
+            }
+            for (int k = 0; k < 2 && cell->comb[k]; k++) {
+                buf[blen++] = (unichar)cell->comb[k];
+            }
+        }
+        if (blen > 0) {
+            CFStringAppendCharacters((__bridge CFMutableStringRef)lineStr, buf, blen);
+        }
+        if (r < endRow && !wrapped) {
+            NSRange rng = [lineStr rangeOfCharacterFromSet:
+                [[NSCharacterSet whitespaceCharacterSet] invertedSet] options:NSBackwardsSearch];
+            if (rng.location == NSNotFound) [lineStr setString:@""];
+            else [lineStr deleteCharactersInRange:NSMakeRange(NSMaxRange(rng), [lineStr length] - NSMaxRange(rng))];
+        }
+        [result appendString:lineStr];
+        if (r < endRow && !wrapped) [result appendString:@"\n"];
+    }
+    vt_term_unlock(_vt);
+    return result;
+}
+
+- (NSString *)extractScreenText {
+    vt_term_lock(_vt);
+    int rows = vt_term_rows(_vt);
+    int cols = vt_term_cols(_vt);
+    vt_term_unlock(_vt);
+    return [self extractPlainTextFromRow:0 col:0 toRow:rows - 1 col:cols - 1];
+}
+
+- (NSString *)extractAllText {
+    vt_term_lock(_vt);
+    int sb = vt_term_scrollback_count(_vt);
+    int rows = vt_term_rows(_vt);
+    int cols = vt_term_cols(_vt);
+    vt_term_unlock(_vt);
+    return [self extractPlainTextFromRow:-sb col:0 toRow:rows - 1 col:cols - 1];
+}
+
+@end
