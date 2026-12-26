@@ -303,7 +303,7 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section {
-    if (section == 3) return @"MobileTerminal 2.3.1";
+    if (section == 3) return @"MobileTerminal 2.3.2";
     return nil;
 }
 
