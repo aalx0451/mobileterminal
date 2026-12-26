@@ -161,6 +161,7 @@ static void usage(void) {
          "  list | ls                         List open tabs\n"
          "  open [--cmd C] [--title T] [--cwd D]\n"
          "                                    Open a new tab\n"
+         "  man [section] <page>              Open man page in a new tab\n"
          "  close [tab-id]                    Close tab (default: current)\n"
          "  focus <tab-id>                    Switch to tab\n"
          "  title [--tab ID] <text>           Set tab title (empty resets auto title)\n"
@@ -205,6 +206,12 @@ int main(int argc, char **argv) {
         if (ocmd)  { sb_puts(&b, ",\"command\":"); sb_json_str(&b, ocmd); }
         if (title) { sb_puts(&b, ",\"title\":"); sb_json_str(&b, title); }
         if (cwd)   { sb_puts(&b, ",\"cwd\":"); sb_json_str(&b, cwd); }
+        sb_putc(&b, '}');
+    } else if (strcmp(cmd, "man") == 0 && argc >= 3) {
+        const char *sec = (argc >= 4) ? argv[2] : NULL;
+        const char *page = (argc >= 4) ? argv[3] : argv[2];
+        sb_puts(&b, "{\"cmd\":\"man\",\"page\":"); sb_json_str(&b, page);
+        if (sec) { sb_puts(&b, ",\"section\":"); sb_json_str(&b, sec); }
         sb_putc(&b, '}');
     } else if (strcmp(cmd, "close") == 0) {
         int id = (argc >= 3) ? atoi(argv[2]) : current_tab_id();

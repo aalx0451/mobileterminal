@@ -901,6 +901,42 @@ static const NSInteger kTabBgLayerTag = 9102;
         return @{ @"ok": @YES, @"id": @(s.tabId) };
     }
 
+    if ([cmd isEqualToString:@"man"]) {
+        NSString *rawPage = [req objectForKey:@"page"];
+        NSString *rawSec = [req objectForKey:@"section"];
+        if (![rawPage isKindOfClass:[NSString class]]) {
+            return @{ @"ok": @NO, @"error": @"missing page" };
+        }
+        NSString *page = [rawPage stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        NSString *sec = [rawSec isKindOfClass:[NSString class]]
+            ? [rawSec stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+            : nil;
+        if ([sec length] == 0) sec = nil;
+        if (!sec) {
+            NSRange openP = [page rangeOfString:@"("];
+            if (openP.location != NSNotFound && [page hasSuffix:@")"] && openP.location > 0) {
+                NSString *candSec = [page substringWithRange:NSMakeRange(openP.location + 1, [page length] - openP.location - 2)];
+                if ([candSec length] > 0 && [candSec length] <= 8) {
+                    sec = candSec;
+                    page = [page substringToIndex:openP.location];
+                }
+            }
+        }
+        NSCharacterSet *validPage = [NSCharacterSet characterSetWithCharactersInString:
+            @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:+"];
+        NSCharacterSet *validSec = [NSCharacterSet characterSetWithCharactersInString:
+            @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
+        if ([page length] == 0 || [page hasPrefix:@"-"] || [[page stringByTrimmingCharactersInSet:validPage] length] != 0) {
+            return @{ @"ok": @NO, @"error": @"invalid page" };
+        }
+        if (sec && ([sec length] > 8 || [[sec stringByTrimmingCharactersInSet:validSec] length] != 0)) {
+            return @{ @"ok": @NO, @"error": @"invalid section" };
+        }
+        TerminalSession *s = [self openManPageSession:page section:sec];
+        if (!s) return @{ @"ok": @NO, @"error": @"failed to open man page" };
+        return @{ @"ok": @YES, @"id": @(s.tabId) };
+    }
+
     if ([cmd isEqualToString:@"close"]) {
         int tid = [req objectForKey:@"tab"] ? [[req objectForKey:@"tab"] intValue] : -1;
         TerminalSession *s = [self sessionWithTabId:tid];
@@ -1176,8 +1212,8 @@ static NSString *ShellSingleQuote(NSString *s) {
     }
 }
 
-- (void)terminalView:(TerminalView *)view openManPage:(NSString *)page section:(NSString *)section {
-    if (!page || [page length] == 0) return;
+- (TerminalSession *)openManPageSession:(NSString *)page section:(NSString *)section {
+    if (!page || [page length] == 0) return nil;
 
     NSString *manPath = @"man";
     if (access("/usr/bin/man", X_OK) == 0) manPath = @"/usr/bin/man";
@@ -1222,6 +1258,11 @@ static NSString *ShellSingleQuote(NSString *s) {
     [self layoutContent];
     [sess start];
     [self rebuildTabButtons];
+    return sess;
+}
+
+- (void)terminalView:(TerminalView *)view openManPage:(NSString *)page section:(NSString *)section {
+    [self openManPageSession:page section:section];
 }
 
 @end
