@@ -49,10 +49,10 @@
 "CLIP_ALLOW" = "İzin Ver";
 "CLIP_DENY" = "Reddet";
 "CLIP_PROMPT_TITLE" = "Pano Erişimi";
-"CLIP_PROMPT_MSG" = "Bu uçbirimde çalışan bir program panoyu okumak istiyor.";
+"CLIP_PROMPT_MSG" = "Bu terminalde çalışan bir program panoyu okumak istiyor.";
 "CLIP_ALLOW_ONCE" = "Bir Kez İzin Ver";
 "CLIP_ALWAYS_ALLOW" = "Her Zaman İzin Ver";
 "CLIP_DENY_ACTION" = "İzin Verme";
 "CLIP_CONFIRM_TITLE" = "Pano okunmasına izin verilsin mi?";
-"CLIP_CONFIRM_MSG" = "SSH oturumları dahil bu uçbirimdeki herhangi bir program sormadan panonuzu okuyabilir.";
+"CLIP_CONFIRM_MSG" = "SSH oturumları dahil bu terminaldeki herhangi bir program sormadan panonuzu okuyabilir.";
 "CLIP_CONFIRM_ALLOW" = "İzin Ver";

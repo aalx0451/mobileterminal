@@ -1,6 +1,6 @@
 "SETTINGS_TITLE" = "Настройки";
 "DONE" = "Готово";
-"CANCEL" = "Отменить";
+"CANCEL" = "Отмена";
 "OK" = "OK";
 "RESET" = "Сбросить";
 "OTHER_ELLIPSIS" = "Другое…";
@@ -23,7 +23,7 @@
 "ROW_USER" = "Пользователь";
 "ROW_RESET" = "Сбросить настройки";
 "CURSOR_BLOCK" = "Блок";
-"CURSOR_LINE" = "Линия";
+"CURSOR_LINE" = "Подчёркивание";
 "CURSOR_BAR" = "Черта";
 "BELL_OFF" = "Выкл.";
 "BELL_VISUAL" = "Вспышка";
@@ -39,7 +39,7 @@
 "MENU_OPEN_MAN" = "Открыть man-страницу";
 "PROC_COMPLETED" = "[Процесс завершён]";
 "PROC_EXITED_FMT" = "[Процесс завершился: %d]";
-"RESTART" = "Повторить";
+"RESTART" = "Перезапустить";
 "SHELL_FALLBACK_FMT" = "Оболочка %d";
 "TAB_TERMINAL" = "Терминал";
 "TAB_EXITED" = "Завершён";

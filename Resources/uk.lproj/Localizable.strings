@@ -12,7 +12,7 @@
 "ROW_FONT_SIZE" = "Розмір шрифту";
 "ROW_LINE_SPACING" = "Міжрядковий інтервал";
 "ROW_CURSOR" = "Форма курсора";
-"ROW_CURSOR_BLINK" = "Блимаючий курсор";
+"ROW_CURSOR_BLINK" = "Миготливий курсор";
 "ROW_BOLD_BRIGHT" = "Яскраві кольори для жирного тексту";
 "ROW_SCROLLBACK" = "Розмір буфера прокручування";
 "ROW_SCROLLBACK_FMT" = "Розмір буфера прокручування: %@";
@@ -39,7 +39,7 @@
 "MENU_OPEN_MAN" = "Відкрити man-сторінку";
 "PROC_COMPLETED" = "[Процес завершено]";
 "PROC_EXITED_FMT" = "[Процес завершився: %d]";
-"RESTART" = "Повторити";
+"RESTART" = "Перезапустити";
 "SHELL_FALLBACK_FMT" = "Оболонка %d";
 "TAB_TERMINAL" = "Термінал";
 "TAB_EXITED" = "Завершено";

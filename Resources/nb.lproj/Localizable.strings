@@ -40,7 +40,7 @@
 "PROC_COMPLETED" = "[Prosess fullført]";
 "PROC_EXITED_FMT" = "[Prosess avsluttet: %d]";
 "RESTART" = "Start på nytt";
-"SHELL_FALLBACK_FMT" = "Shell %d";
+"SHELL_FALLBACK_FMT" = "Skall %d";
 "TAB_TERMINAL" = "Terminal";
 "TAB_EXITED" = "Avsluttet";
 "TAB_SHELL" = "Skall";
