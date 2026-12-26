@@ -342,6 +342,8 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 
         _restartBtn = [[SkeuoKeyButton alloc] initWithFrame:CGRectZero];
         _restartBtn.titleLabel.font = [UIFont boldSystemFontOfSize:12.0f];
+        _restartBtn.titleLabel.adjustsFontSizeToFitWidth = YES;
+        _restartBtn.titleLabel.minimumScaleFactor = 0.8f;
         [_restartBtn setTitle:NSLocalizedString(@"RESTART", nil) forState:UIControlStateNormal];
         [_restartBtn addTarget:self action:@selector(restartSessionTapped) forControlEvents:UIControlEventTouchUpInside];
         [_exitBanner addSubview:_restartBtn];
@@ -611,17 +613,28 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    [self layoutExitBanner];
+    [self positionScrollBadge];
+    [self positionSelectionHandles];
+    [self recalculateGridAndResizePty];
+}
+
+- (void)layoutExitBanner {
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
     CGFloat bannerH = 38.0f;
     BOOL hideRestart = (_session && _session.directArgv != nil);
     _exitBanner.frame = CGRectMake(0.0f, h - bannerH, w, bannerH);
     _restartBtn.hidden = hideRestart;
-    _restartBtn.frame = CGRectMake(w - 86.0f, 5.0f, 76.0f, bannerH - 10.0f);
-    _exitLabel.frame = CGRectMake(12.0f, 0.0f, MAX(40.0f, w - (hideRestart ? 24.0f : 108.0f)), bannerH);
-    [self positionScrollBadge];
-    [self positionSelectionHandles];
-    [self recalculateGridAndResizePty];
+    if (hideRestart) {
+        _exitLabel.frame = CGRectMake(12.0f, 0.0f, MAX(40.0f, w - 24.0f), bannerH);
+    } else {
+        NSString *title = [_restartBtn titleForState:UIControlStateNormal] ?: @"";
+        CGSize tsz = [title sizeWithFont:_restartBtn.titleLabel.font];
+        CGFloat btnW = MAX(76.0f, MIN(w * 0.45f, ceilf(tsz.width) + 24.0f));
+        _restartBtn.frame = CGRectMake(w - btnW - 10.0f, 5.0f, btnW, bannerH - 10.0f);
+        _exitLabel.frame = CGRectMake(12.0f, 0.0f, MAX(40.0f, w - btnW - 28.0f), bannerH);
+    }
 }
 
 - (void)positionScrollBadge {
@@ -665,11 +678,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 
 - (void)updateExitBanner {
     if (_session && _session.hasExited) {
-        BOOL hideRestart = (_session.directArgv != nil);
-        CGFloat w = self.bounds.size.width;
-        CGFloat bannerH = 38.0f;
-        _restartBtn.hidden = hideRestart;
-        _exitLabel.frame = CGRectMake(12.0f, 0.0f, MAX(40.0f, w - (hideRestart ? 24.0f : 108.0f)), bannerH);
+        [self layoutExitBanner];
         if (_session.exitStatus != 0) {
             _exitLabel.text = [NSString stringWithFormat:NSLocalizedString(@"PROC_EXITED_FMT", nil), _session.exitStatus];
         } else {

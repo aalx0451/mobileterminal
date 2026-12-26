@@ -319,6 +319,10 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
 
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
     if (ip.section == 1 && ip.row == 3) return 68.0f;
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone &&
+        ip.section == 1 && (ip.row == 0 || ip.row == 4 || ip.row == 5)) {
+        return 72.0f;
+    }
     return 44.0f;
 }
 
@@ -469,16 +473,42 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
                                                width:(CGFloat)w {
     UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:ident];
     UISegmentedControl *sc = nil;
+    BOOL isPhone = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone);
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:ident];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        sc = [self makeSegment:items selected:sel tag:tag width:w];
-        cell.accessoryView = sc;
+        if (isPhone) {
+            UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(12.0f, 8.0f, cell.contentView.bounds.size.width - 24.0f, 22.0f)];
+            lbl.tag = 2001;
+            lbl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+            lbl.backgroundColor = [UIColor clearColor];
+            lbl.font = [UIFont boldSystemFontOfSize:15.5f];
+            lbl.adjustsFontSizeToFitWidth = YES;
+            lbl.minimumScaleFactor = 0.8f;
+            [cell.contentView addSubview:lbl];
+
+            sc = [[UISegmentedControl alloc] initWithItems:items];
+            sc.tag = tag;
+            sc.segmentedControlStyle = UISegmentedControlStyleBar;
+            sc.apportionsSegmentWidthsByContent = YES;
+            sc.frame = CGRectMake(12.0f, 34.0f, cell.contentView.bounds.size.width - 24.0f, 30.0f);
+            sc.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+            [sc addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];
+            [cell.contentView addSubview:sc];
+        } else {
+            sc = [self makeSegment:items selected:sel tag:tag width:w];
+            cell.accessoryView = sc;
+        }
     } else {
-        sc = (UISegmentedControl *)cell.accessoryView;
-        sc.selectedSegmentIndex = MAX(0, MIN((NSInteger)[items count] - 1, sel));
+        sc = isPhone ? (UISegmentedControl *)[cell.contentView viewWithTag:tag] : (UISegmentedControl *)cell.accessoryView;
     }
-    cell.textLabel.text = title;
+    sc.selectedSegmentIndex = MAX(0, MIN((NSInteger)[items count] - 1, sel));
+    if (isPhone) {
+        UILabel *lbl = (UILabel *)[cell.contentView viewWithTag:2001];
+        lbl.text = title;
+    } else {
+        cell.textLabel.text = title;
+    }
     return cell;
 }
 
@@ -526,7 +556,9 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
                 lbl.tag = 1001;
                 lbl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
                 lbl.backgroundColor = [UIColor clearColor];
-                lbl.font = [UIFont boldSystemFontOfSize:16.0f];
+                lbl.font = [UIFont boldSystemFontOfSize:(UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone ? 15.0f : 16.0f)];
+                lbl.adjustsFontSizeToFitWidth = YES;
+                lbl.minimumScaleFactor = 0.78f;
                 [cell.contentView addSubview:lbl];
 
                 sl = [[UISlider alloc] initWithFrame:CGRectMake(14.0f, 34.0f, cell.contentView.bounds.size.width - 28.0f, 26.0f)];
@@ -557,7 +589,9 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
                                                                     title:L(@"ROW_CLIPBOARD_READ")
                                                                     items:@[ L(@"CLIP_ASK"), L(@"CLIP_ALLOW"), L(@"CLIP_DENY") ]
                                                                  selected:(NSInteger)s.clipboardReadMode tag:3 width:212.0f];
-            _clipboardSegment = (UISegmentedControl *)cell.accessoryView;
+            _clipboardSegment = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone)
+                ? (UISegmentedControl *)[cell.contentView viewWithTag:3]
+                : (UISegmentedControl *)cell.accessoryView;
             return cell;
         } else if (ip.row == 6) {
             return [self reusableSwitchCellForTableView:tv title:L(@"ROW_TAB_BAR") on:s.showTabBar tag:12];
