@@ -1,30 +1,23 @@
-// main.m
-
 #import <UIKit/UIKit.h>
-
-#import "MobileTerminal.h"
+#import "AppDelegate.h"
 #import "Settings.h"
+#include <signal.h>
 
-
-int main(int argc, char **argv)
-{
-    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-
-    if (argc >= 2) {
-        NSString *args = @"";
-        for (int i = 1; i < argc; ++i) {
-            if (i != 1)
-                args = [args stringByAppendingString:@" "];
-            args = [args stringByAppendingFormat:@"%s", argv[i]];
+int main(int argc, char *argv[]) {
+    @autoreleasepool {
+        signal(SIGPIPE, SIG_IGN);
+        if (argc >= 2) {
+            NSMutableArray *parts = [NSMutableArray array];
+            for (int i = 1; i < argc; i++) {
+                NSString *arg = [NSString stringWithUTF8String:argv[i]];
+                if (arg && ![arg hasPrefix:@"--launchedFromSB"]) {
+                    [parts addObject:arg];
+                }
+            }
+            if ([parts count] > 0) {
+                [AppSettings sharedSettings].launchArgs = [parts componentsJoinedByString:@" "];
+            }
         }
-
-        [[Settings sharedInstance] setArguments:args];
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class]));
     }
-
-    int ret = UIApplicationMain(argc, argv, @"MobileTerminal", @"MobileTerminal");
-
-    [pool release];
-    return ret;
 }
-
-/* vim: set syntax=objc sw=4 ts=4 sts=4 expandtab textwidth=80 ff=unix: */
