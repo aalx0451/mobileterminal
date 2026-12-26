@@ -872,7 +872,7 @@ static void handle_csi(vt_term_t *t, unsigned char final) {
     }
 
     if (is_gt && final == 'q' && param_raw(t, 0, 0) == 0) {
-        write_pty_str(t, "\x1bP>|MobileTerminal 2.2\x1b\\");
+        write_pty_str(t, "\x1bP>|MobileTerminal 2.3\x1b\\");
         return;
     }
 
