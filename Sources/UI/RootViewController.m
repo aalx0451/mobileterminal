@@ -868,7 +868,7 @@ static const NSInteger kTabBgLayerTag = 9102;
         return @{
             @"ok": @YES,
             @"pong": @YES,
-            @"version": @"2.3",
+            @"version": @"2.3.1",
             @"tabs": @([_sessions count]),
             @"configDir": [AppSettings sharedSettings].activeConfigDir,
         };
