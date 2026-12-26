@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Korisničko ime";
 "MENU_OPEN_LINK" = "Otvori link";
 "MENU_COPY" = "Kopiraj";
-"MENU_COPY_ALL" = "Kopiraj sve";
 "MENU_PASTE" = "Zalijepi";
-"MENU_SEND_CTRL_C" = "Pošalji ^C";
-"MENU_CLEAR" = "Očisti";
 "PROC_COMPLETED" = "[Proces dovršen]";
 "PROC_EXITED_FMT" = "[Proces završen: %d]";
 "RESTART" = "Ponovno pokreni";

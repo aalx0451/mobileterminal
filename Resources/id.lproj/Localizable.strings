@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Nama pengguna";
 "MENU_OPEN_LINK" = "Buka Tautan";
 "MENU_COPY" = "Salin";
-"MENU_COPY_ALL" = "Salin Semua";
 "MENU_PASTE" = "Tempel";
-"MENU_SEND_CTRL_C" = "Kirim ^C";
-"MENU_CLEAR" = "Bersihkan";
 "PROC_COMPLETED" = "[Proses selesai]";
 "PROC_EXITED_FMT" = "[Proses berakhir: %d]";
 "RESTART" = "Mulai Ulang";

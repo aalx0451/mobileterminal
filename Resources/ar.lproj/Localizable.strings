@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "اسم المستخدم";
 "MENU_OPEN_LINK" = "فتح الرابط";
 "MENU_COPY" = "نسخ";
-"MENU_COPY_ALL" = "نسخ الكل";
 "MENU_PASTE" = "لصق";
-"MENU_SEND_CTRL_C" = "إرسال ^C";
-"MENU_CLEAR" = "مسح";
 "PROC_COMPLETED" = "[اكتملت العملية]";
 "PROC_EXITED_FMT" = "[انتهت العملية: %d]";
 "RESTART" = "إعادة التشغيل";

@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "使用者名稱";
 "MENU_OPEN_LINK" = "打開連結";
 "MENU_COPY" = "拷貝";
-"MENU_COPY_ALL" = "拷貝全部";
 "MENU_PASTE" = "貼上";
-"MENU_SEND_CTRL_C" = "傳送 ^C";
-"MENU_CLEAR" = "清除";
 "PROC_COMPLETED" = "[程序已完成]";
 "PROC_EXITED_FMT" = "[程序已結束：%d]";
 "RESTART" = "重新啟動";

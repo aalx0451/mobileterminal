@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Uživatelské jméno";
 "MENU_OPEN_LINK" = "Otevřít odkaz";
 "MENU_COPY" = "Kopírovat";
-"MENU_COPY_ALL" = "Kopírovat vše";
 "MENU_PASTE" = "Vložit";
-"MENU_SEND_CTRL_C" = "Odeslat ^C";
-"MENU_CLEAR" = "Smazat";
 "PROC_COMPLETED" = "[Proces dokončen]";
 "PROC_EXITED_FMT" = "[Proces ukončen: %d]";
 "RESTART" = "Restartovat";

@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "ユーザ名";
 "MENU_OPEN_LINK" = "リンクを開く";
 "MENU_COPY" = "コピー";
-"MENU_COPY_ALL" = "すべてコピー";
 "MENU_PASTE" = "ペースト";
-"MENU_SEND_CTRL_C" = "^Cを送信";
-"MENU_CLEAR" = "消去";
 "PROC_COMPLETED" = "[プロセスが完了しました]";
 "PROC_EXITED_FMT" = "[プロセスが終了しました: %d]";
 "RESTART" = "再起動";

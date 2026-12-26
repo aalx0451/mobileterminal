@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Käyttäjätunnus";
 "MENU_OPEN_LINK" = "Avaa linkki";
 "MENU_COPY" = "Kopioi";
-"MENU_COPY_ALL" = "Kopioi kaikki";
 "MENU_PASTE" = "Sijoita";
-"MENU_SEND_CTRL_C" = "Lähetä ^C";
-"MENU_CLEAR" = "Tyhjennä";
 "PROC_COMPLETED" = "[Prosessi valmis]";
 "PROC_EXITED_FMT" = "[Prosessi päättyi: %d]";
 "RESTART" = "Käynnistä uudelleen";

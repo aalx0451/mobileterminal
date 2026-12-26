@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Brugernavn";
 "MENU_OPEN_LINK" = "Åbn link";
 "MENU_COPY" = "Kopier";
-"MENU_COPY_ALL" = "Kopier alt";
 "MENU_PASTE" = "Sæt ind";
-"MENU_SEND_CTRL_C" = "Send ^C";
-"MENU_CLEAR" = "Ryd";
 "PROC_COMPLETED" = "[Proces fuldført]";
 "PROC_EXITED_FMT" = "[Proces afsluttet: %d]";
 "RESTART" = "Genstart";

@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Gebruikersnaam";
 "MENU_OPEN_LINK" = "Open link";
 "MENU_COPY" = "Kopieer";
-"MENU_COPY_ALL" = "Kopieer alles";
 "MENU_PASTE" = "Plak";
-"MENU_SEND_CTRL_C" = "Stuur ^C";
-"MENU_CLEAR" = "Wis";
 "PROC_COMPLETED" = "[Proces voltooid]";
 "PROC_EXITED_FMT" = "[Proces beëindigd: %d]";
 "RESTART" = "Herstart";

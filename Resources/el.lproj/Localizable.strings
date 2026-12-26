@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Όνομα χρήστη";
 "MENU_OPEN_LINK" = "Άνοιγμα συνδέσμου";
 "MENU_COPY" = "Αντιγραφή";
-"MENU_COPY_ALL" = "Αντιγραφή όλων";
 "MENU_PASTE" = "Επικόλληση";
-"MENU_SEND_CTRL_C" = "Αποστολή ^C";
-"MENU_CLEAR" = "Εκκαθάριση";
 "PROC_COMPLETED" = "[Η διεργασία ολοκληρώθηκε]";
 "PROC_EXITED_FMT" = "[Η διεργασία τερματίστηκε: %d]";
 "RESTART" = "Επανεκκίνηση";

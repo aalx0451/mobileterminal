@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Nom d’utilisateur";
 "MENU_OPEN_LINK" = "Ouvrir le lien";
 "MENU_COPY" = "Copier";
-"MENU_COPY_ALL" = "Tout copier";
 "MENU_PASTE" = "Coller";
-"MENU_SEND_CTRL_C" = "Envoyer ^C";
-"MENU_CLEAR" = "Effacer";
 "PROC_COMPLETED" = "[Opération terminée]";
 "PROC_EXITED_FMT" = "[Processus terminé : %d]";
 "RESTART" = "Redémarrer";

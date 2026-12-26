@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Nume utilizator";
 "MENU_OPEN_LINK" = "Deschideți linkul";
 "MENU_COPY" = "Copiați";
-"MENU_COPY_ALL" = "Copiați tot";
 "MENU_PASTE" = "Lipiți";
-"MENU_SEND_CTRL_C" = "Trimiteți ^C";
-"MENU_CLEAR" = "Ștergeți";
 "PROC_COMPLETED" = "[Proces finalizat]";
 "PROC_EXITED_FMT" = "[Proces încheiat: %d]";
 "RESTART" = "Reporniți";

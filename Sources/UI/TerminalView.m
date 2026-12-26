@@ -131,6 +131,19 @@ static BOOL DrawBoxOrBlockGlyph(CGContextRef ctx, uint32_t cp, CGRect cellRect, 
     return YES;
 }
 
+static NSString *DetectURLInText(NSString *text) {
+    if ([text length] <= 8) return nil;
+    NSRange r = [text rangeOfString:@"https://"];
+    if (r.location == NSNotFound) r = [text rangeOfString:@"http://"];
+    if (r.location == NSNotFound) return nil;
+    NSString *cand = [text substringFromIndex:r.location];
+    NSRange ws = [cand rangeOfCharacterFromSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (ws.location != NSNotFound) cand = [cand substringToIndex:ws.location];
+    NSCharacterSet *trim = [NSCharacterSet characterSetWithCharactersInString:@".,;:)]}>'\"\t\r\n "];
+    cand = [cand stringByTrimmingCharactersInSet:trim];
+    return ([cand length] > 8) ? cand : nil;
+}
+
 static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alpha) {
     CGFloat comps[4] = {
         ((rgb >> 16) & 0xFF) / 255.0f,
@@ -140,6 +153,53 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     };
     return CGColorCreate(cs, comps);
 }
+
+@interface TerminalSelectionHandleView : UIView
+@property (nonatomic, assign) BOOL isStart;
+@property (nonatomic, assign) CGFloat stemTop;
+@property (nonatomic, assign) CGFloat stemHeight;
+@end
+
+@implementation TerminalSelectionHandleView
+
+- (instancetype)initWithFrame:(CGRect)frame isStart:(BOOL)isStart {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _isStart = isStart;
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.userInteractionEnabled = YES;
+        self.hidden = YES;
+        self.contentMode = UIViewContentModeRedraw;
+    }
+    return self;
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx) return;
+
+    CGFloat cx = floorf(self.bounds.size.width * 0.5f);
+    CGFloat stemW = 2.0f;
+    CGFloat dotR = 5.5f;
+    UIColor *blue = [UIColor colorWithRed:0.12f green:0.38f blue:0.85f alpha:1.0f];
+
+    CGContextSaveGState(ctx);
+    CGContextSetShadowWithColor(ctx, CGSizeMake(0.0f, 1.0f), 1.5f, [UIColor colorWithWhite:0.0f alpha:0.35f].CGColor);
+    CGContextSetFillColorWithColor(ctx, blue.CGColor);
+    CGContextFillRect(ctx, CGRectMake(cx - stemW * 0.5f, _stemTop, stemW, _stemHeight));
+
+    CGFloat dotCY = _isStart ? (_stemTop - dotR + 1.0f) : (_stemTop + _stemHeight + dotR - 1.0f);
+    CGRect dotRect = CGRectMake(cx - dotR, dotCY - dotR, dotR * 2.0f, dotR * 2.0f);
+    CGContextFillEllipseInRect(ctx, dotRect);
+    CGContextRestoreGState(ctx);
+
+    CGRect shineRect = CGRectMake(dotRect.origin.x + 2.5f, dotRect.origin.y + 1.5f, dotR * 2.0f - 5.0f, dotR * 0.85f);
+    CGContextSetFillColorWithColor(ctx, [UIColor colorWithWhite:1.0f alpha:0.38f].CGColor);
+    CGContextFillEllipseInRect(ctx, shineRect);
+}
+
+@end
 
 @interface TerminalView ()
 {
@@ -197,6 +257,11 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     int _selEndRow;
     int _selEndCol;
     NSString *_detectedURL;
+    TerminalSelectionHandleView *_startHandle;
+    TerminalSelectionHandleView *_endHandle;
+    int _activeDragHandle; /* 0=none, 1=start, 2=end */
+    CGPoint _lastDragPoint;
+    NSTimer *_selScrollTimer;
 
     UIView *_bellView;
     UIButton *_scrollBottomBtn;
@@ -278,12 +343,34 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
         [_exitBanner addSubview:_restartBtn];
         [self addSubview:_exitBanner];
 
+        _startHandle = [[TerminalSelectionHandleView alloc] initWithFrame:CGRectMake(0, 0, 44, 44) isStart:YES];
+        UIPanGestureRecognizer *startPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleStartSelectionDrag:)];
+        [_startHandle addGestureRecognizer:startPan];
+        [self addSubview:_startHandle];
+
+        _endHandle = [[TerminalSelectionHandleView alloc] initWithFrame:CGRectMake(0, 0, 44, 44) isStart:NO];
+        UIPanGestureRecognizer *endPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleEndSelectionDrag:)];
+        [_endHandle addGestureRecognizer:endPan];
+        [self addSubview:_endHandle];
+
+        UITapGestureRecognizer *tripleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTripleTap:)];
+        tripleTap.numberOfTapsRequired = 3;
+        [self addGestureRecognizer:tripleTap];
+
+        UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleDoubleTap:)];
+        doubleTap.numberOfTapsRequired = 2;
+        [doubleTap requireGestureRecognizerToFail:tripleTap];
+        [self addGestureRecognizer:doubleTap];
+
         UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
+        [tap requireGestureRecognizerToFail:doubleTap];
         [self addGestureRecognizer:tap];
 
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
         pan.minimumNumberOfTouches = 1;
         pan.maximumNumberOfTouches = 1;
+        [pan requireGestureRecognizerToFail:startPan];
+        [pan requireGestureRecognizerToFail:endPan];
         [self addGestureRecognizer:pan];
 
         UIPanGestureRecognizer *twoFingerPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleTwoFingerPan:)];
@@ -305,6 +392,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 
 - (void)dealloc {
     [_blinkTimer invalidate];
+    [_selScrollTimer invalidate];
     [self releaseFonts];
     [self releaseColorCache];
     if (_modCursorCG) { CGColorRelease(_modCursorCG); _modCursorCG = NULL; }
@@ -496,6 +584,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     [self recalculateGridAndResizePty];
     [self updateExitBanner];
     [self updateScrollBadge];
+    [self positionSelectionHandles];
     [self setNeedsDisplay];
 }
 
@@ -508,6 +597,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     _restartBtn.frame = CGRectMake(w - 86.0f, 5.0f, 76.0f, bannerH - 10.0f);
     _exitLabel.frame = CGRectMake(12.0f, 0.0f, MAX(40.0f, w - 108.0f), bannerH);
     [self positionScrollBadge];
+    [self positionSelectionHandles];
     [self recalculateGridAndResizePty];
 }
 
@@ -546,6 +636,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     vt_term_set_scrollback_offset(_session.vt, 0);
     vt_term_unlock(_session.vt);
     [self updateScrollBadge];
+    [self positionSelectionHandles];
     [self setNeedsDisplay];
 }
 
@@ -566,9 +657,11 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 - (void)restartSessionTapped {
     if (!_session) return;
     [_session restart];
+    [self resetSelection];
     _lastBadgeOffset = -1;
     [self updateExitBanner];
     [self updateScrollBadge];
+    [self positionSelectionHandles];
     [self setNeedsDisplay];
     if (![self isFirstResponder]) {
         [self becomeFirstResponder];
@@ -910,6 +1003,10 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     vt_term_set_scrollback_offset(_session.vt, off + lines);
     vt_term_unlock(_session.vt);
     [self updateScrollBadge];
+    if (_hasSelection && _activeDragHandle == 0) {
+        [[UIMenuController sharedMenuController] setMenuVisible:NO animated:NO];
+    }
+    [self positionSelectionHandles];
     [self setNeedsDisplay];
 }
 
@@ -936,7 +1033,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 }
 
 - (void)handlePan:(UIPanGestureRecognizer *)gr {
-    if (!_session) return;
+    if (!_session || _activeDragHandle != 0) return;
     CGPoint pt = [gr locationInView:self];
     vt_term_lock(_session.vt);
     vt_mouse_mode_t mm = vt_term_mouse_mode(_session.vt);
@@ -992,11 +1089,114 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     }
 }
 
-- (void)handleLongPress:(UILongPressGestureRecognizer *)gr {
-    if (gr.state != UIGestureRecognizerStateBegan || !_session) return;
-    if (![self isFirstResponder]) [self becomeFirstResponder];
+- (void)normalizedSelectionStartRow:(int *)r0 col:(int *)c0 endRow:(int *)r1 col:(int *)c1 {
+    int sr = _selStartRow, sc = _selStartCol, er = _selEndRow, ec = _selEndCol;
+    if (sr > er || (sr == er && sc > ec)) {
+        int tr = sr, tc = sc; sr = er; sc = ec; er = tr; ec = tc;
+    }
+    if (r0) *r0 = sr;
+    if (c0) *c0 = sc;
+    if (r1) *r1 = er;
+    if (c1) *c1 = ec;
+}
 
-    CGPoint pt = [gr locationInView:self];
+- (void)positionSelectionHandles {
+    if (!_hasSelection || !_session || _cellW <= 0 || _cellH <= 0) {
+        _startHandle.hidden = YES;
+        _endHandle.hidden = YES;
+        return;
+    }
+    vt_term_lock(_session.vt);
+    int off = vt_term_scrollback_offset(_session.vt);
+    int rows = vt_term_rows(_session.vt);
+    vt_term_unlock(_session.vt);
+
+    int r0, c0, r1, c1;
+    [self normalizedSelectionStartRow:&r0 col:&c0 endRow:&r1 col:&c1];
+
+    CGFloat handleW = 44.0f;
+    CGFloat knobPad = 16.0f;
+    CGFloat tailPad = 8.0f;
+    CGFloat handleH = _cellH + knobPad + tailPad;
+
+    int visStart = r0 + off;
+    if (visStart >= 0 && visStart < rows) {
+        CGFloat stemX = _leftPad + c0 * _cellW;
+        CGFloat stemY = _topPad + visStart * _cellH;
+        _startHandle.frame = CGRectMake(stemX - handleW * 0.5f, stemY - knobPad, handleW, handleH);
+        _startHandle.stemTop = knobPad;
+        _startHandle.stemHeight = _cellH;
+        _startHandle.hidden = NO;
+        [_startHandle setNeedsDisplay];
+        [self bringSubviewToFront:_startHandle];
+    } else {
+        _startHandle.hidden = YES;
+    }
+
+    int visEnd = r1 + off;
+    if (visEnd >= 0 && visEnd < rows) {
+        CGFloat stemX = _leftPad + (c1 + 1) * _cellW;
+        CGFloat stemY = _topPad + visEnd * _cellH;
+        _endHandle.frame = CGRectMake(stemX - handleW * 0.5f, stemY - tailPad, handleW, handleH);
+        _endHandle.stemTop = tailPad;
+        _endHandle.stemHeight = _cellH;
+        _endHandle.hidden = NO;
+        [_endHandle setNeedsDisplay];
+        [self bringSubviewToFront:_endHandle];
+    } else {
+        _endHandle.hidden = YES;
+    }
+}
+
+- (void)showMenuAtRect:(CGRect)targetRect {
+    NSMutableArray *items = [NSMutableArray array];
+    if (_hasSelection && _detectedURL) {
+        [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_OPEN_LINK", nil) action:@selector(openURLAction:)]];
+    }
+    if (_hasSelection) {
+        [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_COPY", nil) action:@selector(copyAction:)]];
+    }
+    [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_PASTE", nil) action:@selector(pasteAction:)]];
+
+    UIMenuController *menu = [UIMenuController sharedMenuController];
+    menu.menuItems = items;
+    [menu setTargetRect:targetRect inView:self];
+    [menu setMenuVisible:YES animated:YES];
+}
+
+- (void)showSelectionMenu {
+    if (!_hasSelection || !_session) return;
+    vt_term_lock(_session.vt);
+    int off = vt_term_scrollback_offset(_session.vt);
+    int rows = vt_term_rows(_session.vt);
+    vt_term_unlock(_session.vt);
+
+    int r0, c0, r1, c1;
+    [self normalizedSelectionStartRow:&r0 col:&c0 endRow:&r1 col:&c1];
+
+    int vr0 = MAX(0, MIN(rows - 1, r0 + off));
+    int vr1 = MAX(0, MIN(rows - 1, r1 + off));
+    CGFloat x0 = (r0 + off == vr0) ? (_leftPad + c0 * _cellW) : _leftPad;
+    CGFloat x1 = (r1 + off == vr1 && vr0 == vr1) ? (_leftPad + (c1 + 1) * _cellW) : (self.bounds.size.width - _leftPad);
+    CGFloat y0 = _topPad + vr0 * _cellH;
+    CGFloat y1 = _topPad + (vr1 + 1) * _cellH;
+    CGRect target = CGRectMake(x0, y0, MAX(16.0f, x1 - x0), MAX(_cellH, y1 - y0));
+    [self showMenuAtRect:target];
+}
+
+- (void)updateDetectedURL {
+    if (!_hasSelection || !_session) {
+        _detectedURL = nil;
+        return;
+    }
+    int r0, c0, r1, c1;
+    [self normalizedSelectionStartRow:&r0 col:&c0 endRow:&r1 col:&c1];
+    NSString *selText = [_session extractPlainTextFromRow:r0 col:c0 toRow:r1 col:c1];
+    _detectedURL = DetectURLInText(selText);
+}
+
+- (BOOL)selectWordAtPoint:(CGPoint)pt {
+    if (!_session) return NO;
     int col = 0, row = 0;
     [self pointToCell:pt outCol:&col outRow:&row];
 
@@ -1005,56 +1205,192 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     int absRow = row - off;
     const vt_cell_t *line = vt_term_row(_session.vt, absRow, NULL);
     int cols = vt_term_cols(_session.vt);
-    int sCol = col, eCol = col;
-    if (line && line[col].cp > ' ') {
-        while (sCol > 0 && line[sCol - 1].cp > ' ') sCol--;
-        while (eCol + 1 < cols && line[eCol + 1].cp > ' ') eCol++;
+    if (!line || line[col].cp <= ' ') {
+        vt_term_unlock(_session.vt);
+        return NO;
     }
+    int sCol = col, eCol = col;
+    while (sCol > 0 && line[sCol - 1].cp > ' ') sCol--;
+    while (eCol + 1 < cols && line[eCol + 1].cp > ' ') eCol++;
     vt_term_unlock(_session.vt);
 
     _hasSelection = YES;
     _selStartRow = absRow; _selStartCol = sCol;
     _selEndRow = absRow; _selEndCol = eCol;
-    _detectedURL = nil;
+    [self updateDetectedURL];
+    [self positionSelectionHandles];
+    [self setNeedsDisplay];
+    [self showSelectionMenu];
+    return YES;
+}
 
-    NSString *selText = [_session extractPlainTextFromRow:absRow col:sCol toRow:absRow col:eCol];
-    if ([selText length] > 8) {
-        NSRange r = [selText rangeOfString:@"https://"];
-        if (r.location == NSNotFound) r = [selText rangeOfString:@"http://"];
-        if (r.location != NSNotFound) {
-            NSString *cand = [selText substringFromIndex:r.location];
-            NSCharacterSet *trim = [NSCharacterSet characterSetWithCharactersInString:@".,;:)]}>'\"\t\r\n "];
-            cand = [cand stringByTrimmingCharactersInSet:trim];
-            if ([cand length] > 8) _detectedURL = cand;
+- (void)selectLogicalLineAtPoint:(CGPoint)pt {
+    if (!_session) return;
+    int col = 0, row = 0;
+    [self pointToCell:pt outCol:&col outRow:&row];
+
+    vt_term_lock(_session.vt);
+    int off = vt_term_scrollback_offset(_session.vt);
+    int sb = vt_term_scrollback_count(_session.vt);
+    int rows = vt_term_rows(_session.vt);
+    int cols = vt_term_cols(_session.vt);
+    int absRow = row - off;
+
+    int startRow = absRow;
+    while (startRow > -sb) {
+        bool prevWrapped = false;
+        if (!vt_term_row(_session.vt, startRow - 1, &prevWrapped) || !prevWrapped) break;
+        startRow--;
+    }
+    int endRow = absRow;
+    while (endRow + 1 < rows) {
+        bool curWrapped = false;
+        if (!vt_term_row(_session.vt, endRow, &curWrapped) || !curWrapped) break;
+        endRow++;
+    }
+    int endCol = cols - 1;
+    const vt_cell_t *lastLine = vt_term_row(_session.vt, endRow, NULL);
+    if (lastLine) {
+        while (endCol > 0 && (lastLine[endCol].cp == 0 || lastLine[endCol].cp == ' ')) endCol--;
+    }
+    vt_term_unlock(_session.vt);
+
+    _hasSelection = YES;
+    _selStartRow = startRow; _selStartCol = 0;
+    _selEndRow = endRow; _selEndCol = endCol;
+    [self updateDetectedURL];
+    [self positionSelectionHandles];
+    [self setNeedsDisplay];
+    [self showSelectionMenu];
+}
+
+- (void)stopSelectionAutoScroll {
+    [_selScrollTimer invalidate];
+    _selScrollTimer = nil;
+}
+
+- (void)applyHandleDragPoint:(CGPoint)loc {
+    if (!_session || _activeDragHandle == 0) return;
+
+    CGFloat adjX = (_activeDragHandle == 1) ? (loc.x + _cellW * 0.25f) : (loc.x - _cellW * 0.25f);
+    int col = 0, row = 0;
+    [self pointToCell:CGPointMake(adjX, loc.y) outCol:&col outRow:&row];
+
+    vt_term_lock(_session.vt);
+    int off = vt_term_scrollback_offset(_session.vt);
+    vt_term_unlock(_session.vt);
+    int absRow = row - off;
+
+    if (_activeDragHandle == 1) {
+        _selStartRow = absRow;
+        _selStartCol = col;
+        if (_selStartRow > _selEndRow || (_selStartRow == _selEndRow && _selStartCol > _selEndCol)) {
+            int tr = _selStartRow, tc = _selStartCol;
+            _selStartRow = _selEndRow; _selStartCol = _selEndCol;
+            _selEndRow = tr; _selEndCol = tc;
+            _activeDragHandle = 2;
+        }
+    } else {
+        _selEndRow = absRow;
+        _selEndCol = col;
+        if (_selEndRow < _selStartRow || (_selEndRow == _selStartRow && _selEndCol < _selStartCol)) {
+            int tr = _selStartRow, tc = _selStartCol;
+            _selStartRow = _selEndRow; _selStartCol = _selEndCol;
+            _selEndRow = tr; _selEndCol = tc;
+            _activeDragHandle = 1;
         }
     }
+    [self positionSelectionHandles];
     [self setNeedsDisplay];
+}
 
-    NSMutableArray *items = [NSMutableArray array];
-    if (_detectedURL) {
-        [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_OPEN_LINK", nil) action:@selector(openURLAction:)]];
+- (void)onSelectionAutoScroll:(NSTimer *)timer {
+    if (_activeDragHandle == 0 || !_session) {
+        [self stopSelectionAutoScroll];
+        return;
     }
-    [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_COPY", nil) action:@selector(copyAction:)]];
-    [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_COPY_ALL", nil) action:@selector(copyAllAction:)]];
-    [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_PASTE", nil) action:@selector(pasteAction:)]];
-    [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_SEND_CTRL_C", nil) action:@selector(ctrlCAction:)]];
-    [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_CLEAR", nil) action:@selector(clearAction:)]];
+    int delta = 0;
+    if (_lastDragPoint.y < _topPad + 8.0f) delta = 1;
+    else if (_lastDragPoint.y > self.bounds.size.height - 8.0f) delta = -1;
+    if (delta == 0) {
+        [self stopSelectionAutoScroll];
+        return;
+    }
+    vt_term_lock(_session.vt);
+    BOOL alt = vt_term_alt_screen(_session.vt);
+    if (!alt) {
+        int off = vt_term_scrollback_offset(_session.vt);
+        vt_term_set_scrollback_offset(_session.vt, off + delta);
+    }
+    vt_term_unlock(_session.vt);
+    [self updateScrollBadge];
+    [self applyHandleDragPoint:_lastDragPoint];
+}
 
-    UIMenuController *menu = [UIMenuController sharedMenuController];
-    menu.menuItems = items;
-    [menu setTargetRect:CGRectMake(pt.x - 10, pt.y - 10, 20, 20) inView:self];
-    [menu setMenuVisible:YES animated:YES];
+- (void)handleSelectionDrag:(UIPanGestureRecognizer *)gr handle:(int)handleId {
+    if (!_hasSelection || !_session) return;
+    CGPoint loc = [gr locationInView:self];
+    _lastDragPoint = loc;
+
+    if (gr.state == UIGestureRecognizerStateBegan) {
+        _activeDragHandle = handleId;
+        [[UIMenuController sharedMenuController] setMenuVisible:NO animated:NO];
+    } else if (gr.state == UIGestureRecognizerStateChanged) {
+        [self applyHandleDragPoint:loc];
+        BOOL nearEdge = (loc.y < _topPad + 8.0f || loc.y > self.bounds.size.height - 8.0f);
+        if (nearEdge && !_selScrollTimer) {
+            _selScrollTimer = [NSTimer scheduledTimerWithTimeInterval:0.06
+                                                               target:self
+                                                             selector:@selector(onSelectionAutoScroll:)
+                                                             userInfo:nil
+                                                              repeats:YES];
+        } else if (!nearEdge && _selScrollTimer) {
+            [self stopSelectionAutoScroll];
+        }
+    } else if (gr.state == UIGestureRecognizerStateEnded || gr.state == UIGestureRecognizerStateCancelled) {
+        [self stopSelectionAutoScroll];
+        _activeDragHandle = 0;
+        [self updateDetectedURL];
+        [self positionSelectionHandles];
+        [self showSelectionMenu];
+    }
+}
+
+- (void)handleStartSelectionDrag:(UIPanGestureRecognizer *)gr {
+    [self handleSelectionDrag:gr handle:1];
+}
+
+- (void)handleEndSelectionDrag:(UIPanGestureRecognizer *)gr {
+    [self handleSelectionDrag:gr handle:2];
+}
+
+- (void)handleDoubleTap:(UITapGestureRecognizer *)gr {
+    if (gr.state != UIGestureRecognizerStateEnded || !_session) return;
+    if (![self isFirstResponder]) [self becomeFirstResponder];
+    [self selectWordAtPoint:[gr locationInView:self]];
+}
+
+- (void)handleTripleTap:(UITapGestureRecognizer *)gr {
+    if (gr.state != UIGestureRecognizerStateEnded || !_session) return;
+    if (![self isFirstResponder]) [self becomeFirstResponder];
+    [self selectLogicalLineAtPoint:[gr locationInView:self]];
+}
+
+- (void)handleLongPress:(UILongPressGestureRecognizer *)gr {
+    if (gr.state != UIGestureRecognizerStateBegan || !_session) return;
+    if (![self isFirstResponder]) [self becomeFirstResponder];
+
+    CGPoint pt = [gr locationInView:self];
+    if (![self selectWordAtPoint:pt]) {
+        [self resetSelection];
+        [self showMenuAtRect:CGRectMake(pt.x - 10.0f, pt.y - 10.0f, 20.0f, 20.0f)];
+    }
 }
 
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
-    if (action == @selector(openURLAction:)) return (_detectedURL != nil);
-    if (action == @selector(copyAction:) ||
-        action == @selector(copyAllAction:) ||
-        action == @selector(pasteAction:) ||
-        action == @selector(ctrlCAction:) ||
-        action == @selector(clearAction:)) {
-        return YES;
-    }
+    if (action == @selector(openURLAction:)) return (_hasSelection && _detectedURL != nil);
+    if (action == @selector(copyAction:)) return _hasSelection;
+    if (action == @selector(pasteAction:)) return YES;
     return NO;
 }
 
@@ -1068,16 +1404,9 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 
 - (void)copyAction:(id)sender {
     if (_session && _hasSelection) {
-        NSString *s = [_session extractPlainTextFromRow:_selStartRow col:_selStartCol
-                                                  toRow:_selEndRow col:_selEndCol];
-        if ([s length]) [[UIPasteboard generalPasteboard] setString:s];
-    }
-    [self resetSelection];
-}
-
-- (void)copyAllAction:(id)sender {
-    if (_session) {
-        NSString *s = [_session extractAllText];
+        int r0, c0, r1, c1;
+        [self normalizedSelectionStartRow:&r0 col:&c0 endRow:&r1 col:&c1];
+        NSString *s = [_session extractPlainTextFromRow:r0 col:c0 toRow:r1 col:c1];
         if ([s length]) [[UIPasteboard generalPasteboard] setString:s];
     }
     [self resetSelection];
@@ -1094,23 +1423,13 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     [self resetSelection];
 }
 
-- (void)ctrlCAction:(id)sender {
-    if (_session) [_session writeBytes:"\x03" length:1];
-    [self resetSelection];
-}
-
-- (void)clearAction:(id)sender {
-    if (_session) {
-        vt_term_lock(_session.vt);
-        vt_term_clear_scrollback(_session.vt);
-        vt_term_unlock(_session.vt);
-        [_session writeBytes:"\x0c" length:1];
-        [self setNeedsDisplay];
-    }
-    [self resetSelection];
-}
-
 - (void)resetSelection {
+    [self stopSelectionAutoScroll];
+    _activeDragHandle = 0;
+    _detectedURL = nil;
+    _startHandle.hidden = YES;
+    _endHandle.hidden = YES;
+    [[UIMenuController sharedMenuController] setMenuVisible:NO animated:NO];
     if (_hasSelection) {
         _hasSelection = NO;
         [self setNeedsDisplay];
@@ -1119,10 +1438,8 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 
 - (BOOL)isSelectedRow:(int)absRow col:(int)col {
     if (!_hasSelection) return NO;
-    int r0 = _selStartRow, c0 = _selStartCol, r1 = _selEndRow, c1 = _selEndCol;
-    if (r0 > r1 || (r0 == r1 && c0 > c1)) {
-        int tr = r0, tc = c0; r0 = r1; c0 = c1; r1 = tr; c1 = tc;
-    }
+    int r0, c0, r1, c1;
+    [self normalizedSelectionStartRow:&r0 col:&c0 endRow:&r1 col:&c1];
     if (absRow < r0 || absRow > r1) return NO;
     if (r0 == r1) return (col >= c0 && col <= c1);
     if (absRow == r0) return (col >= c0);

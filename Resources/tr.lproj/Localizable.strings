@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Kullanıcı adı";
 "MENU_OPEN_LINK" = "Bağlantıyı Aç";
 "MENU_COPY" = "Kopyala";
-"MENU_COPY_ALL" = "Tümünü Kopyala";
 "MENU_PASTE" = "Yapıştır";
-"MENU_SEND_CTRL_C" = "^C Gönder";
-"MENU_CLEAR" = "Temizle";
 "PROC_COMPLETED" = "[İşlem tamamlandı]";
 "PROC_EXITED_FMT" = "[İşlem sonlandı: %d]";
 "RESTART" = "Yeniden Başlat";

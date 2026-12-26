@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "ชื่อผู้ใช้";
 "MENU_OPEN_LINK" = "เปิดลิงก์";
 "MENU_COPY" = "คัดลอก";
-"MENU_COPY_ALL" = "คัดลอกทั้งหมด";
 "MENU_PASTE" = "วาง";
-"MENU_SEND_CTRL_C" = "ส่ง ^C";
-"MENU_CLEAR" = "ล้าง";
 "PROC_COMPLETED" = "[กระบวนการเสร็จสิ้น]";
 "PROC_EXITED_FMT" = "[กระบวนการจบลง: %d]";
 "RESTART" = "เริ่มใหม่";

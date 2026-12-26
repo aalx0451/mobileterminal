@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Användarnamn";
 "MENU_OPEN_LINK" = "Öppna länk";
 "MENU_COPY" = "Kopiera";
-"MENU_COPY_ALL" = "Kopiera allt";
 "MENU_PASTE" = "Klistra in";
-"MENU_SEND_CTRL_C" = "Skicka ^C";
-"MENU_CLEAR" = "Rensa";
 "PROC_COMPLETED" = "[Process slutförd]";
 "PROC_EXITED_FMT" = "[Process avslutad: %d]";
 "RESTART" = "Starta om";

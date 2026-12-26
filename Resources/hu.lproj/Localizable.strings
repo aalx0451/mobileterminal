@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Felhasználónév";
 "MENU_OPEN_LINK" = "Hivatkozás megnyitása";
 "MENU_COPY" = "Másolás";
-"MENU_COPY_ALL" = "Összes másolása";
 "MENU_PASTE" = "Beillesztés";
-"MENU_SEND_CTRL_C" = "^C küldése";
-"MENU_CLEAR" = "Törlés";
 "PROC_COMPLETED" = "[Folyamat befejezve]";
 "PROC_EXITED_FMT" = "[Folyamat leállt: %d]";
 "RESTART" = "Újraindítás";

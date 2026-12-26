@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "Имя пользователя";
 "MENU_OPEN_LINK" = "Открыть ссылку";
 "MENU_COPY" = "Скопировать";
-"MENU_COPY_ALL" = "Скопировать всё";
 "MENU_PASTE" = "Вставить";
-"MENU_SEND_CTRL_C" = "Отправить ^C";
-"MENU_CLEAR" = "Очистить";
 "PROC_COMPLETED" = "[Процесс завершён]";
 "PROC_EXITED_FMT" = "[Процесс завершился: %d]";
 "RESTART" = "Повторить";

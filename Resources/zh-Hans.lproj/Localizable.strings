@@ -35,10 +35,7 @@
 "PROMPT_USER_PLACEHOLDER" = "用户名";
 "MENU_OPEN_LINK" = "打开链接";
 "MENU_COPY" = "拷贝";
-"MENU_COPY_ALL" = "拷贝全部";
 "MENU_PASTE" = "粘贴";
-"MENU_SEND_CTRL_C" = "发送 ^C";
-"MENU_CLEAR" = "清除";
 "PROC_COMPLETED" = "[进程已完成]";
 "PROC_EXITED_FMT" = "[进程已退出：%d]";
 "RESTART" = "重新启动";
