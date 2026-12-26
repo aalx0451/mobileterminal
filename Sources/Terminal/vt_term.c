@@ -5,11 +5,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 
 #define VT_MAX_PARAMS     32
 #define VT_MAX_SUBPARAMS  16
 #define VT_MAX_INT        4
-#define VT_OSC_MAX        4096
+#define VT_OSC_INIT_CAP   4096
+#define VT_OSC_HARD_MAX   (1024 * 1024)
+#define VT_LINK_SLOTS     65536
+#define VT_LINK_MAX_URI   2048
+#define VT_TITLE_STACK    8
+#define VT_SYNC_TIMEOUT_MS 150
 
 typedef enum {
     ST_GROUND = 0,
@@ -27,6 +33,7 @@ typedef struct {
     vt_cell_t *cells;
     bool wrapped;
     bool dirty;
+    bool has_blink;
 } vt_line_t;
 
 typedef struct {
@@ -40,7 +47,9 @@ typedef struct {
     int y;
     uint32_t fg;
     uint32_t bg;
+    uint32_t ul_color;
     uint16_t attrs;
+    uint16_t link_id;
     int gl;
     char charsets[4];
     bool origin_mode;
@@ -54,6 +63,8 @@ struct vt_term {
 
     int cols;
     int rows;
+    int cell_px_w;
+    int cell_px_h;
 
     vt_line_t *pri_lines;
     vt_line_t *alt_lines;
@@ -76,7 +87,9 @@ struct vt_term {
     bool pending_wrap;
     uint32_t cur_fg;
     uint32_t cur_bg;
+    uint32_t cur_ul_color;
     uint16_t cur_attrs;
+    uint16_t cur_link_id;
     uint32_t last_cp;
 
     vt_saved_cursor_t saved_pri;
@@ -96,7 +109,9 @@ struct vt_term {
     bool reverse_video;
     bool app_cursor_keys;
     bool bracketed_paste;
+    bool focus_reporting;
     bool sync_output;
+    uint64_t sync_start_ms;
     vt_mouse_mode_t mouse_mode;
     bool mouse_sgr;
     bool all_dirty;
@@ -108,8 +123,9 @@ struct vt_term {
     vt_param_t params[VT_MAX_PARAMS];
     int n_params;
 
-    char osc_buf[VT_OSC_MAX];
+    char *osc_buf;
     size_t osc_len;
+    size_t osc_cap;
     bool osc_esc;
 
     bool dcs_esc;
@@ -117,9 +133,23 @@ struct vt_term {
     uint32_t utf8_cp;
     int utf8_rem;
 
+    char **links;
+    size_t links_cap;
+    uint16_t links_count;
+
     char title[512];
     char icon_title[512];
+    char title_stack[VT_TITLE_STACK][512];
+    int title_stack_len;
+    char icon_stack[VT_TITLE_STACK][512];
+    int icon_stack_len;
 };
+
+static uint64_t now_ms(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (uint64_t)tv.tv_sec * 1000ull + (uint64_t)(tv.tv_usec / 1000);
+}
 
 static int b64_val(unsigned char c) {
     if (c >= 'A' && c <= 'Z') return c - 'A';
@@ -162,18 +192,37 @@ static bool is_combining(uint32_t cp) {
            (cp >= 0x06DF && cp <= 0x06E4) ||
            (cp >= 0x06E7 && cp <= 0x06E8) ||
            (cp >= 0x06EA && cp <= 0x06ED) ||
+           (cp == 0x0E31) ||
+           (cp >= 0x0E34 && cp <= 0x0E3A) ||
+           (cp >= 0x0E47 && cp <= 0x0E4E) ||
            (cp >= 0x1AB0 && cp <= 0x1AFF) ||
            (cp >= 0x1DC0 && cp <= 0x1DFF) ||
            (cp >= 0x200B && cp <= 0x200F) ||
            (cp >= 0x20D0 && cp <= 0x20FF) ||
            (cp >= 0xFE00 && cp <= 0xFE0F) ||
            (cp >= 0xFE20 && cp <= 0xFE2F) ||
-           (cp == 0xFEFF);
+           (cp == 0xFEFF) ||
+           (cp >= 0x1F3FB && cp <= 0x1F3FF) ||
+           (cp >= 0xE0100 && cp <= 0xE01EF);
 }
 
 static bool is_wide(uint32_t cp) {
     return (cp >= 0x1100 && cp <= 0x115F) ||
+           (cp == 0x231A || cp == 0x231B) ||
            (cp == 0x2329 || cp == 0x232A) ||
+           (cp >= 0x23E9 && cp <= 0x23F3) ||
+           (cp >= 0x23F8 && cp <= 0x23FA) ||
+           (cp == 0x25FD || cp == 0x25FE) ||
+           (cp == 0x2614 || cp == 0x2615) ||
+           (cp >= 0x2648 && cp <= 0x2653) ||
+           (cp == 0x267F || cp == 0x2693 || cp == 0x26A1 || cp == 0x26AA || cp == 0x26AB) ||
+           (cp == 0x26BD || cp == 0x26BE || cp == 0x26C4 || cp == 0x26C5 || cp == 0x26CE) ||
+           (cp == 0x26D4 || cp == 0x26EA || cp == 0x26F2 || cp == 0x26F3 || cp == 0x26F5) ||
+           (cp == 0x26FA || cp == 0x26FD) ||
+           (cp == 0x2705 || cp == 0x270A || cp == 0x270B || cp == 0x2728) ||
+           (cp == 0x274C || cp == 0x274E || (cp >= 0x2753 && cp <= 0x2755) || cp == 0x2757) ||
+           (cp >= 0x2795 && cp <= 0x2797) ||
+           (cp == 0x27B0 || cp == 0x27BF || cp == 0x2B1B || cp == 0x2B1C || cp == 0x2B50 || cp == 0x2B55) ||
            (cp >= 0x2E80 && cp <= 0x303E) ||
            (cp >= 0x3040 && cp <= 0xA4CF) ||
            (cp >= 0xAC00 && cp <= 0xD7A3) ||
@@ -182,9 +231,16 @@ static bool is_wide(uint32_t cp) {
            (cp >= 0xFE30 && cp <= 0xFE6F) ||
            (cp >= 0xFF00 && cp <= 0xFF60) ||
            (cp >= 0xFFE0 && cp <= 0xFFE6) ||
+           (cp == 0x1F004 || cp == 0x1F0CF || cp == 0x1F18E || (cp >= 0x1F191 && cp <= 0x1F19A)) ||
+           (cp >= 0x1F1E6 && cp <= 0x1F1FF) ||
+           (cp >= 0x1F201 && cp <= 0x1F202) ||
+           (cp == 0x1F21A || cp == 0x1F22F || (cp >= 0x1F232 && cp <= 0x1F23A)) ||
+           (cp >= 0x1F250 && cp <= 0x1F251) ||
            (cp >= 0x1F300 && cp <= 0x1F64F) ||
            (cp >= 0x1F680 && cp <= 0x1F6FF) ||
+           (cp >= 0x1F700 && cp <= 0x1F7FF) ||
            (cp >= 0x1F900 && cp <= 0x1F9FF) ||
+           (cp >= 0x1FA00 && cp <= 0x1FAFF) ||
            (cp >= 0x20000 && cp <= 0x2FFFD) ||
            (cp >= 0x30000 && cp <= 0x3FFFD);
 }
@@ -210,8 +266,26 @@ static uint32_t map_dec_special(uint32_t cp) {
 }
 
 static inline vt_cell_t blank_cell(uint32_t fg, uint32_t bg) {
-    vt_cell_t c = { 0, fg, bg, 0, { 0, 0 } };
+    vt_cell_t c = { 0, fg, bg, VT_COLOR_DEFAULT, 0, 0, { 0, 0 } };
     return c;
+}
+
+static bool cells_have_blink(const vt_cell_t *cells, int cols) {
+    for (int x = 0; x < cols; x++) {
+        if (cells[x].attrs & VT_ATTR_BLINK) return true;
+    }
+    return false;
+}
+
+static inline void fix_wide_boundary(vt_line_t *ln, int col, int cols, uint32_t fg, uint32_t bg) {
+    if (col < 0 || col >= cols) return;
+    if ((ln->cells[col].attrs & VT_ATTR_WIDE_CONT) && col > 0) {
+        ln->cells[col - 1] = blank_cell(fg, bg);
+        ln->cells[col] = blank_cell(fg, bg);
+    } else if ((ln->cells[col].attrs & VT_ATTR_WIDE) && col + 1 < cols) {
+        ln->cells[col] = blank_cell(fg, bg);
+        ln->cells[col + 1] = blank_cell(fg, bg);
+    }
 }
 
 static inline void clear_line_range(vt_line_t *ln, int start, int end, int cols,
@@ -219,6 +293,12 @@ static inline void clear_line_range(vt_line_t *ln, int start, int end, int cols,
     if (start < 0) start = 0;
     if (end > cols) end = cols;
     if (start >= end) return;
+    if (!preserve_protected && (start > 0 || end < cols)) {
+        if (start > 0 && (ln->cells[start].attrs & VT_ATTR_WIDE_CONT))
+            ln->cells[start - 1] = blank_cell(fg, bg);
+        if (end < cols && (ln->cells[end].attrs & VT_ATTR_WIDE_CONT))
+            ln->cells[end] = blank_cell(fg, bg);
+    }
     if (!preserve_protected && fg == 0 && bg == 0) {
         memset(ln->cells + start, 0, (size_t)(end - start) * sizeof(vt_cell_t));
     } else {
@@ -228,6 +308,11 @@ static inline void clear_line_range(vt_line_t *ln, int start, int end, int cols,
                 continue;
             ln->cells[x] = blank;
         }
+    }
+    if (start == 0 && end == cols && !preserve_protected) {
+        ln->has_blink = false;
+    } else if (ln->has_blink) {
+        ln->has_blink = cells_have_blink(ln->cells, cols);
     }
     ln->dirty = true;
 }
@@ -286,7 +371,9 @@ static void save_cursor(vt_term_t *t, vt_saved_cursor_t *s) {
     s->y = t->cur_y;
     s->fg = t->cur_fg;
     s->bg = t->cur_bg;
+    s->ul_color = t->cur_ul_color;
     s->attrs = t->cur_attrs;
+    s->link_id = t->cur_link_id;
     s->gl = t->gl;
     memcpy(s->charsets, t->charsets, sizeof(t->charsets));
     s->origin_mode = t->origin_mode;
@@ -303,7 +390,9 @@ static void restore_cursor(vt_term_t *t, const vt_saved_cursor_t *s) {
     if (t->cur_y >= t->rows) t->cur_y = t->rows - 1;
     t->cur_fg = s->fg;
     t->cur_bg = s->bg;
+    t->cur_ul_color = s->ul_color;
     t->cur_attrs = s->attrs;
+    t->cur_link_id = s->link_id;
     t->gl = s->gl;
     memcpy(t->charsets, s->charsets, sizeof(t->charsets));
     t->origin_mode = s->origin_mode;
@@ -312,12 +401,12 @@ static void restore_cursor(vt_term_t *t, const vt_saved_cursor_t *s) {
     t->single_shift = 0;
 }
 
-/* Steals src->cells if dst already has a slot or src is owned; returns recycled buffer. */
-static vt_cell_t *push_scrollback_swap(vt_term_t *t, vt_cell_t *src_cells, bool wrapped) {
+static vt_cell_t *push_scrollback_swap(vt_term_t *t, vt_cell_t *src_cells, bool wrapped, bool has_blink) {
     vt_line_t *dst = &t->sb_lines[t->sb_head];
     vt_cell_t *recycled = dst->cells;
     dst->cells = src_cells;
     dst->wrapped = wrapped;
+    dst->has_blink = has_blink;
     dst->dirty = true;
     if (!recycled) {
         recycled = (vt_cell_t *)malloc((size_t)t->cols * sizeof(vt_cell_t));
@@ -330,7 +419,7 @@ static vt_cell_t *push_scrollback_swap(vt_term_t *t, vt_cell_t *src_cells, bool 
     return recycled;
 }
 
-static void push_scrollback_copy(vt_term_t *t, const vt_cell_t *cells, int copy_cols, bool wrapped) {
+static void push_scrollback_copy(vt_term_t *t, const vt_cell_t *cells, int copy_cols, bool wrapped, bool has_blink) {
     if (t->sb_max <= 0 || t->on_alt) return;
     vt_line_t *dst = &t->sb_lines[t->sb_head];
     if (!dst->cells) {
@@ -342,6 +431,7 @@ static void push_scrollback_copy(vt_term_t *t, const vt_cell_t *cells, int copy_
         }
         memcpy(dst->cells, cells, (size_t)copy_cols * sizeof(vt_cell_t));
         dst->wrapped = wrapped;
+        dst->has_blink = has_blink;
         dst->dirty = true;
     }
     t->sb_head = (t->sb_head + 1) % t->sb_max;
@@ -369,7 +459,7 @@ static void push_screen_to_scrollback(vt_term_t *t) {
         }
     }
     for (int r = 0; r <= last; r++) {
-        push_scrollback_copy(t, t->active[r].cells, t->cols, t->active[r].wrapped);
+        push_scrollback_copy(t, t->active[r].cells, t->cols, t->active[r].wrapped, t->active[r].has_blink);
     }
 }
 
@@ -384,7 +474,7 @@ static void scroll_up_region(vt_term_t *t, int top, int bot, int n) {
     for (int i = 0; i < n; i++) {
         vt_cell_t *recycled = t->active[top].cells;
         if (to_sb) {
-            recycled = push_scrollback_swap(t, recycled, t->active[top].wrapped);
+            recycled = push_scrollback_swap(t, recycled, t->active[top].wrapped, t->active[top].has_blink);
         }
         for (int r = top; r < bot; r++) {
             t->active[r] = t->active[r + 1];
@@ -392,6 +482,7 @@ static void scroll_up_region(vt_term_t *t, int top, int bot, int n) {
         }
         t->active[bot].cells = recycled;
         t->active[bot].wrapped = false;
+        t->active[bot].has_blink = false;
         if (recycled) {
             clear_line_range(&t->active[bot], 0, t->cols, t->cols, VT_COLOR_DEFAULT, t->cur_bg, false);
         }
@@ -465,6 +556,8 @@ static void switch_alt_screen(vt_term_t *t, bool to_alt, bool clear_alt) {
     } else if (!to_alt && t->on_alt) {
         t->on_alt = false;
         t->active = t->pri_lines;
+        t->scroll_top = 0;
+        t->scroll_bot = t->rows - 1;
         vt_term_mark_all_dirty(t);
     }
 }
@@ -487,19 +580,17 @@ static int param_raw(const vt_term_t *t, int idx, int def) {
     return t->params[idx].vals[0];
 }
 
-static void parse_extended_color(const vt_term_t *t, int *i, bool is_fg) {
+static void parse_extended_color(vt_term_t *t, int *i, int target) {
     const vt_param_t *p = &t->params[*i];
     uint32_t color = VT_COLOR_DEFAULT;
     bool got = false;
 
     if (p->count >= 2 && p->vals[1] == 5) {
-        /* Colon form: 38:5:N */
         if (p->count >= 3 && p->has_val[2]) {
             color = VT_COLOR_MAKE_INDEX(p->vals[2]);
             got = true;
         }
     } else if (p->count >= 2 && p->vals[1] == 2) {
-        /* Colon form: 38:2::R:G:B or 38:2:R:G:B */
         int base = (p->count >= 6) ? 3 : 2;
         if (p->count >= base + 3) {
             int r = p->has_val[base] ? p->vals[base] : 0;
@@ -512,7 +603,6 @@ static void parse_extended_color(const vt_term_t *t, int *i, bool is_fg) {
             got = true;
         }
     } else if (*i + 1 < t->n_params) {
-        /* Semicolon form */
         int mode = param_raw(t, *i + 1, -1);
         if (mode == 5 && *i + 2 < t->n_params) {
             int idx = param_raw(t, *i + 2, 0);
@@ -536,10 +626,9 @@ static void parse_extended_color(const vt_term_t *t, int *i, bool is_fg) {
     }
 
     if (got) {
-        if (is_fg)
-            ((vt_term_t *)t)->cur_fg = color;
-        else
-            ((vt_term_t *)t)->cur_bg = color;
+        if (target == 0) t->cur_fg = color;
+        else if (target == 1) t->cur_bg = color;
+        else t->cur_ul_color = color;
     }
 }
 
@@ -547,6 +636,7 @@ static void handle_sgr(vt_term_t *t) {
     if (t->n_params == 0) {
         t->cur_fg = VT_COLOR_DEFAULT;
         t->cur_bg = VT_COLOR_DEFAULT;
+        t->cur_ul_color = VT_COLOR_DEFAULT;
         t->cur_attrs = 0;
         return;
     }
@@ -557,19 +647,23 @@ static void handle_sgr(vt_term_t *t) {
             case 0:
                 t->cur_fg = VT_COLOR_DEFAULT;
                 t->cur_bg = VT_COLOR_DEFAULT;
+                t->cur_ul_color = VT_COLOR_DEFAULT;
                 t->cur_attrs = 0;
                 break;
             case 1: t->cur_attrs |= VT_ATTR_BOLD; break;
             case 2: t->cur_attrs |= VT_ATTR_DIM; break;
             case 3: t->cur_attrs |= VT_ATTR_ITALIC; break;
             case 4:
+                t->cur_attrs &= (uint16_t)~VT_ATTR_UNDERLINE_MASK;
                 if (t->params[i].count >= 2) {
                     int st = t->params[i].vals[1];
-                    t->cur_attrs &= (uint16_t)~(VT_ATTR_UNDERLINE | VT_ATTR_UNDERLINE_DBL);
-                    if (st == 2) t->cur_attrs |= VT_ATTR_UNDERLINE_DBL;
-                    else if (st != 0) t->cur_attrs |= VT_ATTR_UNDERLINE;
+                    if (st == 1) t->cur_attrs |= VT_ATTR_UNDERLINE;
+                    else if (st == 2) t->cur_attrs |= VT_ATTR_UNDERLINE_DBL;
+                    else if (st == 3) t->cur_attrs |= VT_ATTR_UNDERLINE_CURL;
+                    else if (st == 4) t->cur_attrs |= VT_ATTR_UNDERLINE_DOT;
+                    else if (st == 5) t->cur_attrs |= VT_ATTR_UNDERLINE_DASH;
                 } else {
-                    t->cur_attrs = (uint16_t)((t->cur_attrs & ~VT_ATTR_UNDERLINE_DBL) | VT_ATTR_UNDERLINE);
+                    t->cur_attrs |= VT_ATTR_UNDERLINE;
                 }
                 break;
             case 5:
@@ -577,10 +671,12 @@ static void handle_sgr(vt_term_t *t) {
             case 7: t->cur_attrs |= VT_ATTR_INVERSE; break;
             case 8: t->cur_attrs |= VT_ATTR_INVISIBLE; break;
             case 9: t->cur_attrs |= VT_ATTR_STRIKE; break;
-            case 21: t->cur_attrs |= VT_ATTR_UNDERLINE_DBL; break;
+            case 21:
+                t->cur_attrs = (uint16_t)((t->cur_attrs & ~VT_ATTR_UNDERLINE_MASK) | VT_ATTR_UNDERLINE_DBL);
+                break;
             case 22: t->cur_attrs &= (uint16_t)~(VT_ATTR_BOLD | VT_ATTR_DIM); break;
             case 23: t->cur_attrs &= (uint16_t)~VT_ATTR_ITALIC; break;
-            case 24: t->cur_attrs &= (uint16_t)~(VT_ATTR_UNDERLINE | VT_ATTR_UNDERLINE_DBL); break;
+            case 24: t->cur_attrs &= (uint16_t)~VT_ATTR_UNDERLINE_MASK; break;
             case 25: t->cur_attrs &= (uint16_t)~VT_ATTR_BLINK; break;
             case 27: t->cur_attrs &= (uint16_t)~VT_ATTR_INVERSE; break;
             case 28: t->cur_attrs &= (uint16_t)~VT_ATTR_INVISIBLE; break;
@@ -590,7 +686,7 @@ static void handle_sgr(vt_term_t *t) {
                 t->cur_fg = VT_COLOR_MAKE_INDEX(v - 30);
                 break;
             case 38:
-                parse_extended_color(t, &i, true);
+                parse_extended_color(t, &i, 0);
                 break;
             case 39:
                 t->cur_fg = VT_COLOR_DEFAULT;
@@ -600,10 +696,16 @@ static void handle_sgr(vt_term_t *t) {
                 t->cur_bg = VT_COLOR_MAKE_INDEX(v - 40);
                 break;
             case 48:
-                parse_extended_color(t, &i, false);
+                parse_extended_color(t, &i, 1);
                 break;
             case 49:
                 t->cur_bg = VT_COLOR_DEFAULT;
+                break;
+            case 58:
+                parse_extended_color(t, &i, 2);
+                break;
+            case 59:
+                t->cur_ul_color = VT_COLOR_DEFAULT;
                 break;
             case 90: case 91: case 92: case 93:
             case 94: case 95: case 96: case 97:
@@ -665,6 +767,7 @@ static void set_dec_mode(vt_term_t *t, int mode, bool on) {
         case 1003:
             t->mouse_mode = on ? VT_MOUSE_ANY : VT_MOUSE_NONE;
             break;
+        case 1004: t->focus_reporting = on; break;
         case 1006: t->mouse_sgr = on; break;
         case 1047:
             if (on) switch_alt_screen(t, true, false);
@@ -692,7 +795,8 @@ static void set_dec_mode(vt_term_t *t, int mode, bool on) {
         case 2004: t->bracketed_paste = on; break;
         case 2026:
             t->sync_output = on;
-            if (!on) t->any_dirty = true;
+            if (on) t->sync_start_ms = now_ms();
+            else t->any_dirty = true;
             break;
         default:
             break;
@@ -701,11 +805,76 @@ static void set_dec_mode(vt_term_t *t, int mode, bool on) {
 
 static void handle_print(vt_term_t *t, uint32_t cp);
 
+static void push_title_stack(char stack[VT_TITLE_STACK][512], int *len, const char *val) {
+    if (*len == VT_TITLE_STACK) {
+        memmove(stack[0], stack[1], (size_t)(VT_TITLE_STACK - 1) * 512);
+        (*len)--;
+    }
+    strncpy(stack[*len], val, 511);
+    stack[*len][511] = '\0';
+    (*len)++;
+}
+
+static bool pop_title_stack(char stack[VT_TITLE_STACK][512], int *len, char out[512]) {
+    if (*len <= 0) return false;
+    (*len)--;
+    strncpy(out, stack[*len], 511);
+    out[511] = '\0';
+    return true;
+}
+
+static int query_dec_mode(const vt_term_t *t, int mode) {
+    switch (mode) {
+        case 1: return t->app_cursor_keys ? 1 : 2;
+        case 5: return t->reverse_video ? 1 : 2;
+        case 6: return t->origin_mode ? 1 : 2;
+        case 7: return t->auto_wrap ? 1 : 2;
+        case 12: return t->cursor_blink ? 1 : 2;
+        case 25: return t->cursor_visible ? 1 : 2;
+        case 47:
+        case 1047:
+        case 1049: return t->on_alt ? 1 : 2;
+        case 1000: return (t->mouse_mode == VT_MOUSE_NORMAL) ? 1 : 2;
+        case 1002: return (t->mouse_mode == VT_MOUSE_BUTTON) ? 1 : 2;
+        case 1003: return (t->mouse_mode == VT_MOUSE_ANY) ? 1 : 2;
+        case 1004: return t->focus_reporting ? 1 : 2;
+        case 1006: return t->mouse_sgr ? 1 : 2;
+        case 2004: return t->bracketed_paste ? 1 : 2;
+        case 2026: return t->sync_output ? 1 : 2;
+        default: return 0;
+    }
+}
+
 static void handle_csi(vt_term_t *t, unsigned char final) {
-    bool is_priv = (t->n_int == 1 && t->intermediates[0] == '?');
-    bool is_gt   = (t->n_int == 1 && t->intermediates[0] == '>');
-    bool is_sp   = (t->n_int == 1 && t->intermediates[0] == ' ');
-    bool is_bang = (t->n_int == 1 && t->intermediates[0] == '!');
+    bool is_priv        = (t->n_int == 1 && t->intermediates[0] == '?');
+    bool is_priv_dollar = (t->n_int == 2 && t->intermediates[0] == '?' && t->intermediates[1] == '$');
+    bool is_dollar      = (t->n_int == 1 && t->intermediates[0] == '$');
+    bool is_gt          = (t->n_int == 1 && t->intermediates[0] == '>');
+    bool is_sp          = (t->n_int == 1 && t->intermediates[0] == ' ');
+    bool is_bang        = (t->n_int == 1 && t->intermediates[0] == '!');
+
+    if (is_priv_dollar && final == 'p') {
+        int mode = param_raw(t, 0, 0);
+        char resp[32];
+        int len = snprintf(resp, sizeof(resp), "\x1b[?%d;%d$y", mode, query_dec_mode(t, mode));
+        if (len > 0) write_pty(t, resp, (size_t)len);
+        return;
+    }
+
+    if (is_dollar && final == 'p') {
+        int mode = param_raw(t, 0, 0);
+        int status = (mode == 4) ? (t->insert_mode ? 1 : 2)
+                   : (mode == 20) ? (t->newline_mode ? 1 : 2) : 0;
+        char resp[32];
+        int len = snprintf(resp, sizeof(resp), "\x1b[%d;%d$y", mode, status);
+        if (len > 0) write_pty(t, resp, (size_t)len);
+        return;
+    }
+
+    if (is_gt && final == 'q' && param_raw(t, 0, 0) == 0) {
+        write_pty_str(t, "\x1bP>|MobileTerminal 2.2\x1b\\");
+        return;
+    }
 
     if (is_sp && final == 'q') {
         int style = param_raw(t, 0, 0);
@@ -751,8 +920,11 @@ static void handle_csi(vt_term_t *t, unsigned char final) {
         case '@': /* ICH */
             n = param_val(t, 0, 1);
             if (n > t->cols - t->cur_x) n = t->cols - t->cur_x;
+            fix_wide_boundary(&t->active[t->cur_y], t->cur_x, t->cols, VT_COLOR_DEFAULT, t->cur_bg);
             for (int x = t->cols - 1; x >= t->cur_x + n; x--)
                 t->active[t->cur_y].cells[x] = t->active[t->cur_y].cells[x - n];
+            if (t->cols > 0 && (t->active[t->cur_y].cells[t->cols - 1].attrs & VT_ATTR_WIDE))
+                t->active[t->cur_y].cells[t->cols - 1] = blank_cell(VT_COLOR_DEFAULT, t->cur_bg);
             clear_line_range(&t->active[t->cur_y], t->cur_x, t->cur_x + n, t->cols,
                              VT_COLOR_DEFAULT, t->cur_bg, false);
             t->pending_wrap = false;
@@ -893,6 +1065,9 @@ static void handle_csi(vt_term_t *t, unsigned char final) {
         case 'P': /* DCH */
             n = param_val(t, 0, 1);
             if (n > t->cols - t->cur_x) n = t->cols - t->cur_x;
+            fix_wide_boundary(&t->active[t->cur_y], t->cur_x, t->cols, VT_COLOR_DEFAULT, t->cur_bg);
+            if (t->cur_x + n < t->cols && (t->active[t->cur_y].cells[t->cur_x + n].attrs & VT_ATTR_WIDE_CONT))
+                fix_wide_boundary(&t->active[t->cur_y], t->cur_x + n, t->cols, VT_COLOR_DEFAULT, t->cur_bg);
             for (int x = t->cur_x; x < t->cols - n; x++)
                 t->active[t->cur_y].cells[x] = t->active[t->cur_y].cells[x + n];
             clear_line_range(&t->active[t->cur_y], t->cols - n, t->cols, t->cols,
@@ -994,6 +1169,36 @@ static void handle_csi(vt_term_t *t, unsigned char final) {
         case 's':
             save_cursor(t, t->on_alt ? &t->saved_alt : &t->saved_pri);
             break;
+        case 't': {
+            int op = param_raw(t, 0, 0);
+            int which = param_raw(t, 1, 0);
+            if (op == 14) {
+                char resp[48];
+                int len = snprintf(resp, sizeof(resp), "\x1b[4;%d;%dt",
+                                   t->rows * t->cell_px_h, t->cols * t->cell_px_w);
+                if (len > 0) write_pty(t, resp, (size_t)len);
+            } else if (op == 16) {
+                char resp[48];
+                int len = snprintf(resp, sizeof(resp), "\x1b[6;%d;%dt",
+                                   t->cell_px_h, t->cell_px_w);
+                if (len > 0) write_pty(t, resp, (size_t)len);
+            } else if (op == 18) {
+                char resp[48];
+                int len = snprintf(resp, sizeof(resp), "\x1b[8;%d;%dt", t->rows, t->cols);
+                if (len > 0) write_pty(t, resp, (size_t)len);
+            } else if (op == 22) {
+                if (which == 0 || which == 1) push_title_stack(t->icon_stack, &t->icon_stack_len, t->icon_title);
+                if (which == 0 || which == 2) push_title_stack(t->title_stack, &t->title_stack_len, t->title);
+            } else if (op == 23) {
+                if ((which == 0 || which == 1) && pop_title_stack(t->icon_stack, &t->icon_stack_len, t->icon_title)) {
+                    if (t->cb.set_icon_title) t->cb.set_icon_title(t->cb.ctx, t->icon_title);
+                }
+                if ((which == 0 || which == 2) && pop_title_stack(t->title_stack, &t->title_stack_len, t->title)) {
+                    if (t->cb.set_title) t->cb.set_title(t->cb.ctx, t->title);
+                }
+            }
+            break;
+        }
         case 'u':
             restore_cursor(t, t->on_alt ? &t->saved_alt : &t->saved_pri);
             break;
@@ -1030,7 +1235,69 @@ static bool parse_hex_color(const char *s, uint8_t *r, uint8_t *g, uint8_t *b) {
     return false;
 }
 
+static void osc_reserve(vt_term_t *t, size_t need) {
+    if (need <= t->osc_cap) return;
+    if (need > VT_OSC_HARD_MAX) return;
+    size_t ncap = t->osc_cap ? t->osc_cap : VT_OSC_INIT_CAP;
+    while (ncap < need && ncap < VT_OSC_HARD_MAX) ncap *= 2;
+    if (ncap > VT_OSC_HARD_MAX) ncap = VT_OSC_HARD_MAX;
+    char *nb = (char *)realloc(t->osc_buf, ncap);
+    if (nb) {
+        t->osc_buf = nb;
+        t->osc_cap = ncap;
+    }
+}
+
+static void osc_append(vt_term_t *t, char c) {
+    if (t->osc_len + 2 > VT_OSC_HARD_MAX) return;
+    if (t->osc_len + 2 > t->osc_cap) {
+        osc_reserve(t, t->osc_len + 2);
+        if (t->osc_len + 2 > t->osc_cap) return;
+    }
+    t->osc_buf[t->osc_len++] = c;
+}
+
+static uint16_t intern_link(vt_term_t *t, const char *uri) {
+    if (!uri || !uri[0]) return 0;
+    size_t ulen = strlen(uri);
+    if (ulen > VT_LINK_MAX_URI) return 0;
+    for (uint16_t i = 1; i <= t->links_count; i++) {
+        if (t->links[i] && strcmp(t->links[i], uri) == 0) return i;
+    }
+    if (t->links_count >= VT_LINK_SLOTS - 1) return 0;
+    size_t need = (size_t)t->links_count + 2;
+    if (need > t->links_cap) {
+        size_t ncap = t->links_cap ? t->links_cap * 2 : 256;
+        if (ncap > VT_LINK_SLOTS) ncap = VT_LINK_SLOTS;
+        char **nl = (char **)realloc(t->links, ncap * sizeof(char *));
+        if (!nl) return 0;
+        memset(nl + t->links_cap, 0, (ncap - t->links_cap) * sizeof(char *));
+        t->links = nl;
+        t->links_cap = ncap;
+    }
+    uint16_t slot = (uint16_t)(t->links_count + 1);
+    t->links[slot] = (char *)malloc(ulen + 1);
+    if (!t->links[slot]) return 0;
+    memcpy(t->links[slot], uri, ulen + 1);
+    t->links_count = slot;
+    return slot;
+}
+
+static void clear_links(vt_term_t *t) {
+    if (t->links) {
+        for (uint16_t i = 1; i <= t->links_count; i++) {
+            free(t->links[i]);
+        }
+        free(t->links);
+        t->links = NULL;
+    }
+    t->links_cap = 0;
+    t->links_count = 0;
+    t->cur_link_id = 0;
+}
+
 static void handle_osc(vt_term_t *t) {
+    if (!t->osc_buf || t->osc_len == 0) return;
     t->osc_buf[t->osc_len] = '\0';
     char *sep = strchr(t->osc_buf, ';');
     if (!sep) return;
@@ -1091,6 +1358,13 @@ static void handle_osc(vt_term_t *t) {
         case 7:
             if (t->cb.set_cwd) t->cb.set_cwd(t->cb.ctx, arg);
             break;
+        case 8: {
+            const char *uri = strchr(arg, ';');
+            if (!uri) break;
+            uri++;
+            t->cur_link_id = intern_link(t, uri);
+            break;
+        }
         case 10:
         case 11:
         case 12:
@@ -1217,6 +1491,17 @@ static void handle_print(vt_term_t *t, uint32_t cp) {
         if (cell->attrs & VT_ATTR_WIDE_CONT && tx > 0)
             cell = &t->active[t->cur_y].cells[tx - 1];
         if (cp <= 0xFFFF && cell->cp != 0) {
+            if (cp == 0xFE0F && !(cell->attrs & VT_ATTR_WIDE) &&
+                ((cell->cp >= 0x2300 && cell->cp <= 0x2BFF) || cell->cp >= 0x1F000) &&
+                tx + 1 < t->cols) {
+                vt_cell_t *cont = &t->active[t->cur_y].cells[tx + 1];
+                if ((cont->attrs & VT_ATTR_WIDE) && tx + 2 < t->cols)
+                    t->active[t->cur_y].cells[tx + 2] = blank_cell(t->cur_fg, t->cur_bg);
+                cell->attrs |= VT_ATTR_WIDE;
+                *cont = blank_cell(t->cur_fg, t->cur_bg);
+                cont->attrs = VT_ATTR_WIDE_CONT;
+                if (t->cur_x == tx + 1 && t->cur_x + 1 < t->cols) t->cur_x++;
+            }
             if (cell->comb[0] == 0) cell->comb[0] = (uint16_t)cp;
             else if (cell->comb[1] == 0) cell->comb[1] = (uint16_t)cp;
             mark_row_dirty(t, t->cur_y);
@@ -1257,9 +1542,12 @@ static void handle_print(vt_term_t *t, uint32_t cp) {
     cur->cp = cp;
     cur->fg = t->cur_fg;
     cur->bg = t->cur_bg;
+    cur->ul_color = t->cur_ul_color;
     cur->attrs = t->cur_attrs | (w == 2 ? VT_ATTR_WIDE : 0);
+    cur->link_id = t->cur_link_id;
     cur->comb[0] = 0;
     cur->comb[1] = 0;
+    if (cur->attrs & VT_ATTR_BLINK) t->active[t->cur_y].has_blink = true;
 
     if (w == 2 && t->cur_x + 1 < t->cols) {
         vt_cell_t *cont = &t->active[t->cur_y].cells[t->cur_x + 1];
@@ -1291,10 +1579,8 @@ static void feed_byte(vt_term_t *t, unsigned char c) {
                 t->state = ST_GROUND;
                 return;
             }
-            if (t->osc_len + 2 < sizeof(t->osc_buf)) {
-                t->osc_buf[t->osc_len++] = 0x1B;
-                t->osc_buf[t->osc_len++] = (char)c;
-            }
+            osc_append(t, 0x1B);
+            osc_append(t, (char)c);
             return;
         }
         if (c == 0x07 || c == 0x9C) {
@@ -1310,8 +1596,7 @@ static void feed_byte(vt_term_t *t, unsigned char c) {
             t->state = ST_GROUND;
             return;
         }
-        if (t->osc_len + 1 < sizeof(t->osc_buf))
-            t->osc_buf[t->osc_len++] = (char)c;
+        osc_append(t, (char)c);
         return;
     }
 
@@ -1582,6 +1867,8 @@ void vt_term_free(vt_term_t *t) {
     free_line_cells(t->alt_lines, t->rows);
     free_line_cells(t->sb_lines, t->sb_max);
     free(t->tabs);
+    free(t->osc_buf);
+    clear_links(t);
     pthread_mutex_destroy(&t->lock);
     free(t);
 }
@@ -1591,7 +1878,9 @@ void vt_term_reset(vt_term_t *t, bool hard) {
     t->scroll_bot = t->rows - 1;
     t->cur_fg = VT_COLOR_DEFAULT;
     t->cur_bg = VT_COLOR_DEFAULT;
+    t->cur_ul_color = VT_COLOR_DEFAULT;
     t->cur_attrs = 0;
+    t->cur_link_id = 0;
     t->auto_wrap = true;
     t->origin_mode = false;
     t->insert_mode = false;
@@ -1602,7 +1891,9 @@ void vt_term_reset(vt_term_t *t, bool hard) {
     t->reverse_video = false;
     t->app_cursor_keys = false;
     t->bracketed_paste = false;
+    t->focus_reporting = false;
     t->sync_output = false;
+    t->sync_start_ms = 0;
     t->mouse_mode = VT_MOUSE_NONE;
     t->mouse_sgr = false;
     t->pending_wrap = false;
@@ -1636,10 +1927,13 @@ void vt_term_reset(vt_term_t *t, bool hard) {
                              VT_COLOR_DEFAULT, VT_COLOR_DEFAULT, false);
         }
         vt_term_clear_scrollback(t);
+        clear_links(t);
         save_cursor(t, &t->saved_pri);
         save_cursor(t, &t->saved_alt);
         t->title[0] = '\0';
         t->icon_title[0] = '\0';
+        t->title_stack_len = 0;
+        t->icon_stack_len = 0;
     }
     vt_term_mark_all_dirty(t);
 }
@@ -1701,7 +1995,7 @@ static vt_line_t *resize_buffer(vt_line_t *old_lines, int old_rows, int old_cols
             start_old = push_count;
             if (sb_term && start_old > 0) {
                 for (int r = 0; r < start_old; r++) {
-                    push_scrollback_copy(sb_term, old_lines[r].cells, copy_cols, old_lines[r].wrapped);
+                    push_scrollback_copy(sb_term, old_lines[r].cells, copy_cols, old_lines[r].wrapped, old_lines[r].has_blink);
                 }
                 sb_delta = start_old;
             }
@@ -1726,6 +2020,185 @@ static vt_line_t *resize_buffer(vt_line_t *old_lines, int old_rows, int old_cols
     return nl;
 }
 
+static bool reflow_append_line(vt_line_t **arr, int *count, int *cap,
+                               const vt_cell_t *src, int len, int new_cols, bool wrapped) {
+    if (*count >= *cap) {
+        int ncap = (*cap == 0) ? 128 : (*cap * 2);
+        vt_line_t *na = (vt_line_t *)realloc(*arr, (size_t)ncap * sizeof(vt_line_t));
+        if (!na) return false;
+        *arr = na;
+        *cap = ncap;
+    }
+    vt_cell_t *nc = (vt_cell_t *)calloc((size_t)new_cols, sizeof(vt_cell_t));
+    if (!nc) return false;
+    int copy_n = (len < new_cols) ? len : new_cols;
+    if (copy_n > 0) memcpy(nc, src, (size_t)copy_n * sizeof(vt_cell_t));
+    vt_line_t *dst = &(*arr)[(*count)++];
+    dst->cells = nc;
+    dst->wrapped = wrapped;
+    dst->dirty = true;
+    dst->has_blink = (copy_n > 0) ? cells_have_blink(nc, copy_n) : false;
+    return true;
+}
+
+static void reflow_primary_buffer(vt_term_t *t, int new_cols, int new_rows) {
+    int old_cols = t->cols;
+    int old_rows = t->rows;
+    int old_sb = t->sb_count;
+    int total_in = old_sb + old_rows;
+
+    vt_line_t *out = NULL;
+    int out_count = 0, out_cap = 0;
+    vt_cell_t *logical = NULL;
+    int logical_cap = 0;
+
+    int new_cur_x = t->cur_x;
+    int new_cur_y = t->cur_y;
+    bool found_cur = false;
+
+    int i = 0;
+    while (i < total_in) {
+        int logical_len = 0;
+        int cur_flat = -1;
+
+        while (i < total_in) {
+            const vt_cell_t *src_cells = NULL;
+            bool wrapped = false;
+            if (i < old_sb) {
+                int slot = (t->sb_head - old_sb + i + t->sb_max) % t->sb_max;
+                src_cells = t->sb_lines[slot].cells;
+                wrapped = t->sb_lines[slot].wrapped;
+            } else {
+                int pr = i - old_sb;
+                src_cells = t->pri_lines[pr].cells;
+                wrapped = t->pri_lines[pr].wrapped;
+                if (!t->on_alt && pr == t->cur_y) {
+                    cur_flat = logical_len + t->cur_x;
+                }
+            }
+
+            if (logical_len + old_cols > logical_cap) {
+                int ncap = logical_cap ? logical_cap * 2 : 256;
+                while (ncap < logical_len + old_cols) ncap *= 2;
+                vt_cell_t *nl = (vt_cell_t *)realloc(logical, (size_t)ncap * sizeof(vt_cell_t));
+                if (!nl) {
+                    free(logical);
+                    free_line_cells(out, out_count);
+                    return;
+                }
+                logical = nl;
+                logical_cap = ncap;
+            }
+            if (src_cells) {
+                memcpy(logical + logical_len, src_cells, (size_t)old_cols * sizeof(vt_cell_t));
+            } else {
+                memset(logical + logical_len, 0, (size_t)old_cols * sizeof(vt_cell_t));
+            }
+            logical_len += old_cols;
+            i++;
+            if (!wrapped) break;
+        }
+
+        int eff_len = logical_len;
+        while (eff_len > 0) {
+            const vt_cell_t *c = &logical[eff_len - 1];
+            if (c->cp != 0 && c->cp != ' ') break;
+            if (c->bg != VT_COLOR_DEFAULT) break;
+            eff_len--;
+        }
+        if (cur_flat >= 0 && eff_len <= cur_flat) {
+            eff_len = (cur_flat + 1 <= logical_len) ? (cur_flat + 1) : logical_len;
+        }
+
+        if (eff_len == 0) {
+            if (!reflow_append_line(&out, &out_count, &out_cap, NULL, 0, new_cols, false)) break;
+            if (cur_flat >= 0) {
+                new_cur_y = out_count - 1;
+                new_cur_x = 0;
+                found_cur = true;
+            }
+            continue;
+        }
+
+        int pos = 0;
+        while (pos < eff_len) {
+            int take = eff_len - pos;
+            if (take > new_cols) take = new_cols;
+            if (take == new_cols && new_cols >= 2 && (logical[pos + take - 1].attrs & VT_ATTR_WIDE)) {
+                take--;
+            }
+            if (take <= 0) take = 1;
+            bool is_wrapped = (pos + take < eff_len);
+            if (!reflow_append_line(&out, &out_count, &out_cap, logical + pos, take, new_cols, is_wrapped)) break;
+            if (cur_flat >= pos && cur_flat < pos + take) {
+                new_cur_y = out_count - 1;
+                new_cur_x = cur_flat - pos;
+                found_cur = true;
+            }
+            pos += take;
+        }
+        if (cur_flat >= eff_len && !found_cur) {
+            new_cur_y = out_count - 1;
+            new_cur_x = (new_cols > 0) ? (new_cols - 1) : 0;
+            found_cur = true;
+        }
+    }
+    free(logical);
+
+    /* Drop trailing empty lines below cursor before keeping the last new_rows lines. */
+    int keep_end = out_count;
+    int min_end = found_cur ? (new_cur_y + 1) : 1;
+    while (keep_end > new_rows && keep_end > min_end && line_is_empty(&out[keep_end - 1], new_cols)) {
+        free(out[keep_end - 1].cells);
+        out[keep_end - 1].cells = NULL;
+        keep_end--;
+    }
+
+    vt_line_t *new_pri = alloc_lines(new_rows, new_cols, VT_COLOR_DEFAULT, VT_COLOR_DEFAULT);
+    vt_line_t *new_sb = (t->sb_max > 0) ? (vt_line_t *)calloc((size_t)t->sb_max, sizeof(vt_line_t)) : NULL;
+    if (!new_pri || (t->sb_max > 0 && !new_sb)) {
+        free_line_cells(new_pri, new_rows);
+        free(new_sb);
+        free_line_cells(out, keep_end);
+        return;
+    }
+
+    int screen_start = (keep_end > new_rows) ? (keep_end - new_rows) : 0;
+    int screen_copy = keep_end - screen_start;
+    for (int r = 0; r < screen_copy; r++) {
+        free(new_pri[r].cells);
+        new_pri[r] = out[screen_start + r];
+        new_pri[r].dirty = true;
+    }
+
+    int sb_avail = screen_start;
+    int sb_keep = (sb_avail < t->sb_max) ? sb_avail : t->sb_max;
+    int sb_start = sb_avail - sb_keep;
+    for (int r = 0; r < sb_start; r++) {
+        free(out[r].cells);
+    }
+    for (int r = 0; r < sb_keep; r++) {
+        new_sb[r] = out[sb_start + r];
+    }
+    free(out);
+
+    free_line_cells(t->pri_lines, old_rows);
+    free_line_cells(t->sb_lines, t->sb_max);
+    t->pri_lines = new_pri;
+    t->sb_lines = new_sb;
+    t->sb_count = sb_keep;
+    t->sb_head = (t->sb_max > 0) ? (sb_keep % t->sb_max) : 0;
+    if (t->sb_offset > t->sb_count) t->sb_offset = t->sb_count;
+
+    if (!t->on_alt && found_cur) {
+        int cy = new_cur_y - screen_start;
+        if (cy < 0) cy = 0;
+        if (cy >= new_rows) cy = new_rows - 1;
+        t->cur_y = cy;
+        t->cur_x = (new_cur_x < new_cols) ? new_cur_x : (new_cols - 1);
+    }
+}
+
 void vt_term_resize(vt_term_t *t, int cols, int rows) {
     if (cols < 2) cols = 2;
     if (rows < 1) rows = 1;
@@ -1734,37 +2207,28 @@ void vt_term_resize(vt_term_t *t, int cols, int rows) {
     int old_cols = t->cols;
     int old_rows = t->rows;
 
-    if (t->sb_lines && cols != old_cols) {
-        int copy_cols = old_cols < cols ? old_cols : cols;
-        for (int i = 0; i < t->sb_max; i++) {
-            if (!t->sb_lines[i].cells) continue;
-            vt_cell_t *nc = (vt_cell_t *)calloc((size_t)cols, sizeof(vt_cell_t));
-            if (nc) {
-                memcpy(nc, t->sb_lines[i].cells, (size_t)copy_cols * sizeof(vt_cell_t));
-                free(t->sb_lines[i].cells);
-                t->sb_lines[i].cells = nc;
-            }
+    if (cols != old_cols) {
+        reflow_primary_buffer(t, cols, rows);
+        t->alt_lines = resize_buffer(t->alt_lines, old_rows, old_cols, rows, cols,
+                                     t->on_alt ? &t->cur_y : NULL, NULL, NULL);
+        t->cols = cols;
+        t->rows = rows;
+    } else {
+        t->cols = cols;
+        t->rows = rows;
+        int sb_delta = 0;
+        t->pri_lines = resize_buffer(t->pri_lines, old_rows, old_cols, rows, cols,
+                                     t->on_alt ? NULL : &t->cur_y,
+                                     t->on_alt ? NULL : t, &sb_delta);
+        t->alt_lines = resize_buffer(t->alt_lines, old_rows, old_cols, rows, cols,
+                                     t->on_alt ? &t->cur_y : NULL, NULL, NULL);
+        if (!t->on_alt && t->sb_offset > 0) {
+            if (sb_delta < 0) t->sb_offset += sb_delta;
+            if (t->sb_offset < 0) t->sb_offset = 0;
+            if (t->sb_offset > t->sb_count) t->sb_offset = t->sb_count;
         }
     }
-
-    t->cols = cols;
-    t->rows = rows;
-
-    int sb_delta = 0;
-    t->pri_lines = resize_buffer(t->pri_lines, old_rows, old_cols, rows, cols,
-                                 t->on_alt ? NULL : &t->cur_y,
-                                 t->on_alt ? NULL : t, &sb_delta);
-    t->alt_lines = resize_buffer(t->alt_lines, old_rows, old_cols, rows, cols,
-                                 t->on_alt ? &t->cur_y : NULL, NULL, NULL);
     t->active = t->on_alt ? t->alt_lines : t->pri_lines;
-
-    if (!t->on_alt && t->sb_offset > 0) {
-        if (sb_delta < 0) {
-            t->sb_offset += sb_delta;
-        }
-        if (t->sb_offset < 0) t->sb_offset = 0;
-        if (t->sb_offset > t->sb_count) t->sb_offset = t->sb_count;
-    }
 
     free(t->tabs);
     t->tabs = (bool *)calloc((size_t)cols, sizeof(bool));
@@ -1780,6 +2244,11 @@ void vt_term_resize(vt_term_t *t, int cols, int rows) {
     if (t->saved_alt.y >= rows) t->saved_alt.y = rows - 1;
     t->pending_wrap = false;
     vt_term_mark_all_dirty(t);
+}
+
+void vt_term_set_cell_pixels(vt_term_t *t, int px_w, int px_h) {
+    t->cell_px_w = px_w > 0 ? px_w : 0;
+    t->cell_px_h = px_h > 0 ? px_h : 0;
 }
 
 void vt_term_set_scrollback_max(vt_term_t *t, int scrollback_max) {
@@ -1819,7 +2288,9 @@ void vt_term_feed(vt_term_t *t, const char *data, size_t len) {
             int cols = t->cols;
             uint32_t fg = t->cur_fg;
             uint32_t bg = t->cur_bg;
+            uint32_t ul = t->cur_ul_color;
             uint16_t attrs = t->cur_attrs;
+            uint16_t link_id = t->cur_link_id;
             size_t start = i;
             while (i < len && x < cols - 1) {
                 unsigned char c = (unsigned char)data[i];
@@ -1829,7 +2300,9 @@ void vt_term_feed(vt_term_t *t, const char *data, size_t len) {
                 cur->cp = c;
                 cur->fg = fg;
                 cur->bg = bg;
+                cur->ul_color = ul;
                 cur->attrs = attrs;
+                cur->link_id = link_id;
                 cur->comb[0] = 0;
                 cur->comb[1] = 0;
                 t->last_cp = c;
@@ -1839,6 +2312,7 @@ void vt_term_feed(vt_term_t *t, const char *data, size_t len) {
             if (i > start) {
                 t->cur_x = x;
                 ln->dirty = true;
+                if (attrs & VT_ATTR_BLINK) ln->has_blink = true;
                 t->any_dirty = true;
                 continue;
             }
@@ -1900,6 +2374,10 @@ bool vt_term_row_dirty(const vt_term_t *t, int row) {
     if (row < 0 || row >= t->rows) return false;
     return t->active[row].dirty;
 }
+bool vt_term_row_has_blink(const vt_term_t *t, int row) {
+    if (row < 0 || row >= t->rows) return false;
+    return t->active[row].has_blink;
+}
 void vt_term_clear_dirty(vt_term_t *t) {
     if (!t->any_dirty && !t->all_dirty) return;
     for (int r = 0; r < t->rows; r++)
@@ -1907,7 +2385,19 @@ void vt_term_clear_dirty(vt_term_t *t) {
     t->all_dirty = false;
     t->any_dirty = false;
 }
-bool vt_term_sync_output(const vt_term_t *t) { return t->sync_output; }
+bool vt_term_sync_output(vt_term_t *t) {
+    if (t->sync_output && (now_ms() - t->sync_start_ms) >= VT_SYNC_TIMEOUT_MS) {
+        t->sync_output = false;
+        t->any_dirty = true;
+        return false;
+    }
+    return t->sync_output;
+}
+
+const char *vt_term_link_uri(const vt_term_t *t, uint16_t link_id) {
+    if (!t || !t->links || link_id == 0 || link_id > t->links_count) return NULL;
+    return t->links[link_id];
+}
 
 int vt_term_cursor_x(const vt_term_t *t) { return t->cur_x; }
 int vt_term_cursor_y(const vt_term_t *t) { return t->cur_y; }
@@ -1918,6 +2408,7 @@ bool vt_term_alt_screen(const vt_term_t *t) { return t->on_alt; }
 bool vt_term_reverse_video(const vt_term_t *t) { return t->reverse_video; }
 bool vt_term_app_cursor_keys(const vt_term_t *t) { return t->app_cursor_keys; }
 bool vt_term_bracketed_paste(const vt_term_t *t) { return t->bracketed_paste; }
+bool vt_term_focus_reporting(const vt_term_t *t) { return t->focus_reporting; }
 vt_mouse_mode_t vt_term_mouse_mode(const vt_term_t *t) { return t->mouse_mode; }
 
 size_t vt_term_encode_key(const vt_term_t *t, vt_key_t key, unsigned mods,

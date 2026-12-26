@@ -35,8 +35,15 @@ extern "C" {
 #define VT_ATTR_STRIKE        (1u << 7)
 #define VT_ATTR_WIDE          (1u << 8)
 #define VT_ATTR_WIDE_CONT     (1u << 9)
-#define VT_ATTR_PROTECTED     (1u << 10)
-#define VT_ATTR_UNDERLINE_DBL (1u << 11)
+#define VT_ATTR_PROTECTED      (1u << 10)
+#define VT_ATTR_UNDERLINE_DBL  (1u << 11)
+#define VT_ATTR_UNDERLINE_CURL (1u << 12)
+#define VT_ATTR_UNDERLINE_DOT  (1u << 13)
+#define VT_ATTR_UNDERLINE_DASH (1u << 14)
+
+#define VT_ATTR_UNDERLINE_MASK \
+    (VT_ATTR_UNDERLINE | VT_ATTR_UNDERLINE_DBL | VT_ATTR_UNDERLINE_CURL | \
+     VT_ATTR_UNDERLINE_DOT | VT_ATTR_UNDERLINE_DASH)
 
 typedef enum {
     VT_CURSOR_BLOCK = 0,
@@ -100,7 +107,9 @@ typedef struct {
     uint32_t cp;
     uint32_t fg;
     uint32_t bg;
+    uint32_t ul_color;
     uint16_t attrs;
+    uint16_t link_id;
     uint16_t comb[2];
 } vt_cell_t;
 
@@ -125,6 +134,7 @@ vt_term_t *vt_term_new(int cols, int rows, int scrollback_max, const vt_callback
 void vt_term_free(vt_term_t *t);
 void vt_term_reset(vt_term_t *t, bool hard);
 void vt_term_resize(vt_term_t *t, int cols, int rows);
+void vt_term_set_cell_pixels(vt_term_t *t, int px_w, int px_h);
 void vt_term_set_scrollback_max(vt_term_t *t, int scrollback_max);
 
 void vt_term_lock(vt_term_t *t);
@@ -144,9 +154,12 @@ const vt_cell_t *vt_term_row(const vt_term_t *t, int row, bool *out_wrapped);
 
 bool vt_term_all_dirty(const vt_term_t *t);
 bool vt_term_row_dirty(const vt_term_t *t, int row);
+bool vt_term_row_has_blink(const vt_term_t *t, int row);
 void vt_term_clear_dirty(vt_term_t *t);
 void vt_term_mark_all_dirty(vt_term_t *t);
-bool vt_term_sync_output(const vt_term_t *t);
+bool vt_term_sync_output(vt_term_t *t);
+
+const char *vt_term_link_uri(const vt_term_t *t, uint16_t link_id);
 
 int vt_term_cursor_x(const vt_term_t *t);
 int vt_term_cursor_y(const vt_term_t *t);
@@ -157,6 +170,7 @@ bool vt_term_alt_screen(const vt_term_t *t);
 bool vt_term_reverse_video(const vt_term_t *t);
 bool vt_term_app_cursor_keys(const vt_term_t *t);
 bool vt_term_bracketed_paste(const vt_term_t *t);
+bool vt_term_focus_reporting(const vt_term_t *t);
 vt_mouse_mode_t vt_term_mouse_mode(const vt_term_t *t);
 
 size_t vt_term_encode_key(const vt_term_t *t, vt_key_t key, unsigned mods,
