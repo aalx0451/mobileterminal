@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Otvori link";
 "MENU_COPY" = "Kopiraj";
 "MENU_PASTE" = "Zalijepi";
+"MENU_OPEN_MAN" = "Otvori man stranicu";
 "PROC_COMPLETED" = "[Proces dovršen]";
 "PROC_EXITED_FMT" = "[Proces završen: %d]";
 "RESTART" = "Ponovno pokreni";

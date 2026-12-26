@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "リンクを開く";
 "MENU_COPY" = "コピー";
 "MENU_PASTE" = "ペースト";
+"MENU_OPEN_MAN" = "manページを開く";
 "PROC_COMPLETED" = "[プロセスが完了しました]";
 "PROC_EXITED_FMT" = "[プロセスが終了しました: %d]";
 "RESTART" = "再起動";

@@ -11,6 +11,7 @@
 - (void)terminalViewRequestPrevTab:(TerminalView *)view;
 - (void)terminalViewDidChangeFontSize:(TerminalView *)view;
 - (void)terminalView:(TerminalView *)view openFileURL:(NSURL *)url;
+- (void)terminalView:(TerminalView *)view openManPage:(NSString *)page section:(NSString *)section;
 @end
 
 @interface TerminalView : UIView <UIKeyInput, UITextInputTraits, ExtraKeysBarDelegate>

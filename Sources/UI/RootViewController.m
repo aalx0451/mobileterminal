@@ -1176,4 +1176,52 @@ static NSString *ShellSingleQuote(NSString *s) {
     }
 }
 
+- (void)terminalView:(TerminalView *)view openManPage:(NSString *)page section:(NSString *)section {
+    if (!page || [page length] == 0) return;
+
+    NSString *manPath = @"man";
+    if (access("/usr/bin/man", X_OK) == 0) manPath = @"/usr/bin/man";
+    else if (access("/usr/local/bin/man", X_OK) == 0) manPath = @"/usr/local/bin/man";
+    else if (access("/bin/man", X_OK) == 0) manPath = @"/bin/man";
+
+    NSMutableArray *argv = [NSMutableArray arrayWithObject:manPath];
+    if (section && [section length] > 0) [argv addObject:section];
+    [argv addObject:page];
+
+    NSString *title = (section && [section length] > 0)
+        ? [NSString stringWithFormat:@"%@(%@)", page, section]
+        : page;
+
+    int c = 80, r = 24;
+    [_terminalView estimatedCols:&c rows:&r];
+
+    AppSettings *s = [AppSettings sharedSettings];
+    int sbMax = MAX((int)s.scrollbackLines, 5000);
+    int tid = _nextTabId++;
+    TerminalSession *sess = [[TerminalSession alloc] initWithTabId:tid
+                                                             cols:c
+                                                             rows:r
+                                                    scrollbackMax:sbMax
+                                                   initialCommand:nil
+                                                       initialCwd:nil];
+    sess.overrideTitle = title;
+    sess.themeName = @"Man Page";
+    sess.directArgv = argv;
+    sess.formatManOverstrike = YES;
+    sess.scrollToTopOnExit = YES;
+    sess.delegate = self;
+
+    [self cancelActiveTabDrag];
+    TerminalSession *prev = (_activeIndex >= 0 && _activeIndex < (NSInteger)[_sessions count])
+        ? [_sessions objectAtIndex:(NSUInteger)_activeIndex] : nil;
+    if (prev) [prev sendFocusEvent:NO];
+
+    [_sessions addObject:sess];
+    _activeIndex = (NSInteger)[_sessions count] - 1;
+    _terminalView.session = sess;
+    [self layoutContent];
+    [sess start];
+    [self rebuildTabButtons];
+}
+
 @end

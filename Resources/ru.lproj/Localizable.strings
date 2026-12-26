@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Открыть ссылку";
 "MENU_COPY" = "Скопировать";
 "MENU_PASTE" = "Вставить";
+"MENU_OPEN_MAN" = "Открыть man-страницу";
 "PROC_COMPLETED" = "[Процесс завершён]";
 "PROC_EXITED_FMT" = "[Процесс завершился: %d]";
 "RESTART" = "Повторить";

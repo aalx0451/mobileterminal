@@ -258,6 +258,9 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     int _selEndRow;
     int _selEndCol;
     NSString *_detectedURL;
+    NSString *_detectedManName;
+    NSString *_detectedManSection;
+    BOOL _lastThemeDark;
     TerminalSelectionHandleView *_startHandle;
     TerminalSelectionHandleView *_endHandle;
     int _activeDragHandle; /* 0=none, 1=start, 2=end */
@@ -481,16 +484,30 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     return _lastDimCG;
 }
 
+- (NSInteger)activeThemeIndex {
+    return _session ? [_session effectiveThemeIndex] : [AppSettings sharedSettings].themeIndex;
+}
+
+- (void)applyThemeChrome {
+    TerminalTheme *theme = [TerminalTheme themeAtIndex:[self activeThemeIndex]];
+    BOOL isDark = theme.isDark;
+    BOOL darkChanged = (isDark != _lastThemeDark);
+    _lastThemeDark = isDark;
+    self.backgroundColor = theme.background;
+    _bellView.backgroundColor = isDark ? [UIColor whiteColor] : [UIColor blackColor];
+    _exitBanner.isDark = isDark;
+    _restartBtn.isDark = isDark;
+    _exitLabel.textColor = isDark ? [UIColor colorWithWhite:0.92f alpha:1.0f] : [UIColor colorWithWhite:0.15f alpha:1.0f];
+    _exitLabel.shadowColor = isDark ? [UIColor colorWithWhite:0.0f alpha:0.65f] : [UIColor colorWithWhite:1.0f alpha:0.75f];
+    [_exitBanner setNeedsDisplay];
+    if (darkChanged && [self isFirstResponder]) {
+        [self reloadInputViews];
+    }
+}
+
 - (void)applySettings {
     AppSettings *s = [AppSettings sharedSettings];
-    TerminalTheme *theme = [TerminalTheme themeAtIndex:s.themeIndex];
-    self.backgroundColor = theme.background;
-    _bellView.backgroundColor = theme.isDark ? [UIColor whiteColor] : [UIColor blackColor];
-    _exitBanner.isDark = theme.isDark;
-    _restartBtn.isDark = theme.isDark;
-    _exitLabel.textColor = theme.isDark ? [UIColor colorWithWhite:0.92f alpha:1.0f] : [UIColor colorWithWhite:0.15f alpha:1.0f];
-    _exitLabel.shadowColor = theme.isDark ? [UIColor colorWithWhite:0.0f alpha:0.65f] : [UIColor colorWithWhite:1.0f alpha:0.75f];
-    [_exitBanner setNeedsDisplay];
+    [self applyThemeChrome];
 
     [self releaseFonts];
     CGFloat sz = s.fontSize;
@@ -511,7 +528,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     CGFloat rawH = _ascent + _descent + CTFontGetLeading(_fontReg) + s.lineSpacing;
     _cellH = MAX(8.0f, ceilf(rawH * scale) / scale);
 
-    if (_session) {
+    if (_session && !_session.scrollToTopOnExit) {
         [_session setScrollbackMax:(int)s.scrollbackLines];
     }
     [self recalculateGridAndResizePty];
@@ -583,6 +600,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     _lastCurX = -1;
     _lastCurY = -1;
     _lastSbOff = -1;
+    [self applyThemeChrome];
     [self resetSelection];
     [self recalculateGridAndResizePty];
     [self updateExitBanner];
@@ -596,9 +614,11 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
     CGFloat bannerH = 38.0f;
+    BOOL hideRestart = (_session && _session.directArgv != nil);
     _exitBanner.frame = CGRectMake(0.0f, h - bannerH, w, bannerH);
+    _restartBtn.hidden = hideRestart;
     _restartBtn.frame = CGRectMake(w - 86.0f, 5.0f, 76.0f, bannerH - 10.0f);
-    _exitLabel.frame = CGRectMake(12.0f, 0.0f, MAX(40.0f, w - 108.0f), bannerH);
+    _exitLabel.frame = CGRectMake(12.0f, 0.0f, MAX(40.0f, w - (hideRestart ? 24.0f : 108.0f)), bannerH);
     [self positionScrollBadge];
     [self positionSelectionHandles];
     [self recalculateGridAndResizePty];
@@ -645,6 +665,11 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 
 - (void)updateExitBanner {
     if (_session && _session.hasExited) {
+        BOOL hideRestart = (_session.directArgv != nil);
+        CGFloat w = self.bounds.size.width;
+        CGFloat bannerH = 38.0f;
+        _restartBtn.hidden = hideRestart;
+        _exitLabel.frame = CGRectMake(12.0f, 0.0f, MAX(40.0f, w - (hideRestart ? 24.0f : 108.0f)), bannerH);
         if (_session.exitStatus != 0) {
             _exitLabel.text = [NSString stringWithFormat:NSLocalizedString(@"PROC_EXITED_FMT", nil), _session.exitStatus];
         } else {
@@ -658,7 +683,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 }
 
 - (void)restartSessionTapped {
-    if (!_session) return;
+    if (!_session || _session.directArgv != nil) return;
     [_session restart];
     [self resetSelection];
     _lastBadgeOffset = -1;
@@ -818,7 +843,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
         [SkeuoHUD showInView:self icon:SkeuoIconBell(36.0f, [UIColor whiteColor]) duration:0.65];
         return;
     }
-    TerminalTheme *theme = [TerminalTheme themeAtIndex:s.themeIndex];
+    TerminalTheme *theme = [TerminalTheme themeAtIndex:[self activeThemeIndex]];
     _bellView.backgroundColor = theme.isDark ? [UIColor whiteColor] : [UIColor blackColor];
     _bellView.alpha = theme.isDark ? 0.22f : 0.16f;
     [UIView animateWithDuration:0.18 animations:^{
@@ -835,7 +860,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 - (UITextSpellCheckingType)spellCheckingType { return UITextSpellCheckingTypeNo; }
 - (UIKeyboardType)keyboardType { return UIKeyboardTypeDefault; }
 - (UIKeyboardAppearance)keyboardAppearance {
-    TerminalTheme *t = [TerminalTheme themeAtIndex:[AppSettings sharedSettings].themeIndex];
+    TerminalTheme *t = [TerminalTheme themeAtIndex:[self activeThemeIndex]];
     return t.isDark ? UIKeyboardAppearanceAlert : UIKeyboardAppearanceDefault;
 }
 - (UIReturnKeyType)returnKeyType { return UIReturnKeyDefault; }
@@ -1188,6 +1213,9 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
         [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_COPY", nil) action:@selector(copyAction:)]];
     }
     [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_PASTE", nil) action:@selector(pasteAction:)]];
+    if (_hasSelection && _detectedManName) {
+        [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_OPEN_MAN", nil) action:@selector(openManPageAction:)]];
+    }
 
     UIMenuController *menu = [UIMenuController sharedMenuController];
     menu.menuItems = items;
@@ -1215,13 +1243,82 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     [self showMenuAtRect:target];
 }
 
+static BOOL ParseManTopic(NSString *raw, NSString **outSec, NSString **outName) {
+    if (!raw) return NO;
+    NSString *s = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if ([s length] == 0 || [s length] > 64) return NO;
+    if ([s rangeOfCharacterFromSet:[NSCharacterSet newlineCharacterSet]].location != NSNotFound) return NO;
+
+    NSCharacterSet *trim = [NSCharacterSet characterSetWithCharactersInString:@".,:;!?\"'`<>[]{}*"];
+    s = [s stringByTrimmingCharactersInSet:trim];
+    if ([s hasPrefix:@"("] && [s hasSuffix:@")"] && [s length] > 2) {
+        s = [s substringWithRange:NSMakeRange(1, [s length] - 2)];
+    }
+    if ([s length] == 0 || [s hasPrefix:@"-"]) return NO;
+
+    NSString *sec = nil;
+    NSString *name = nil;
+    NSRange openP = [s rangeOfString:@"("];
+    if (openP.location != NSNotFound && [s hasSuffix:@")"] && openP.location > 0) {
+        NSString *candName = [s substringToIndex:openP.location];
+        NSString *candSec = [s substringWithRange:NSMakeRange(openP.location + 1, [s length] - openP.location - 2)];
+        if ([candSec length] > 0 && [candSec length] <= 8) {
+            name = candName;
+            sec = candSec;
+        }
+    } else {
+        NSArray *parts = [s componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        NSMutableArray *nonEmpty = [NSMutableArray array];
+        for (NSString *p in parts) {
+            if ([p length] > 0) [nonEmpty addObject:p];
+        }
+        if ([nonEmpty count] == 2 && [[nonEmpty objectAtIndex:0] length] <= 8 &&
+            isdigit([[nonEmpty objectAtIndex:0] characterAtIndex:0])) {
+            sec = [nonEmpty objectAtIndex:0];
+            name = [nonEmpty objectAtIndex:1];
+        } else if ([nonEmpty count] == 1) {
+            name = [nonEmpty objectAtIndex:0];
+        } else {
+            return NO;
+        }
+    }
+
+    if (!name || [name length] == 0 || [name hasPrefix:@"-"]) return NO;
+    NSCharacterSet *validName = [NSCharacterSet characterSetWithCharactersInString:
+        @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:+"];
+    if ([[name stringByTrimmingCharactersInSet:validName] length] != 0) return NO;
+
+    if (sec) {
+        NSCharacterSet *validSec = [NSCharacterSet characterSetWithCharactersInString:
+            @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
+        if ([sec length] == 0 || [[sec stringByTrimmingCharactersInSet:validSec] length] != 0) return NO;
+    }
+
+    if (outSec) *outSec = sec;
+    if (outName) *outName = name;
+    return YES;
+}
+
 - (void)updateDetectedURL {
     if (!_hasSelection || !_session) {
         _detectedURL = nil;
+        _detectedManName = nil;
+        _detectedManSection = nil;
         return;
     }
     int r0, c0, r1, c1;
     [self normalizedSelectionStartRow:&r0 col:&c0 endRow:&r1 col:&c1];
+
+    NSString *selText = [_session extractPlainTextFromRow:r0 col:c0 toRow:r1 col:c1];
+    NSString *manSec = nil;
+    NSString *manName = nil;
+    if (ParseManTopic(selText, &manSec, &manName)) {
+        _detectedManName = manName;
+        _detectedManSection = manSec;
+    } else {
+        _detectedManName = nil;
+        _detectedManSection = nil;
+    }
 
     uint16_t foundLinkId = 0;
     vt_term_lock(_session.vt);
@@ -1247,7 +1344,6 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
             return;
         }
     }
-    NSString *selText = [_session extractPlainTextFromRow:r0 col:c0 toRow:r1 col:c1];
     _detectedURL = DetectURLInText(selText);
 }
 
@@ -1463,6 +1559,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
     if (action == @selector(openURLAction:)) return (_hasSelection && _detectedURL != nil);
+    if (action == @selector(openManPageAction:)) return (_hasSelection && _detectedManName != nil);
     if (action == @selector(copyAction:)) return _hasSelection;
     if (action == @selector(pasteAction:)) return YES;
     return NO;
@@ -1473,6 +1570,15 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
         [self openLinkURI:_detectedURL];
     }
     [self resetSelection];
+}
+
+- (void)openManPageAction:(id)sender {
+    NSString *name = _detectedManName;
+    NSString *sec = _detectedManSection;
+    [self resetSelection];
+    if (name && [self.delegate respondsToSelector:@selector(terminalView:openManPage:section:)]) {
+        [self.delegate terminalView:self openManPage:name section:sec];
+    }
 }
 
 - (void)copyAction:(id)sender {
@@ -1500,6 +1606,8 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     [self stopSelectionAutoScroll];
     _activeDragHandle = 0;
     _detectedURL = nil;
+    _detectedManName = nil;
+    _detectedManSection = nil;
     _startHandle.hidden = YES;
     _endHandle.hidden = YES;
     [[UIMenuController sharedMenuController] setMenuVisible:NO animated:NO];
@@ -1577,7 +1685,7 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
     if (!ctx) return;
 
     AppSettings *s = [AppSettings sharedSettings];
-    NSInteger themeIdx = s.themeIndex;
+    NSInteger themeIdx = [self activeThemeIndex];
     TerminalTheme *theme = [TerminalTheme themeAtIndex:themeIdx];
     CGFloat scale = self.contentScaleFactor;
 

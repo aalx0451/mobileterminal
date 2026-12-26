@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Open link";
 "MENU_COPY" = "Kopieer";
 "MENU_PASTE" = "Plak";
+"MENU_OPEN_MAN" = "Open man-pagina";
 "PROC_COMPLETED" = "[Proces voltooid]";
 "PROC_EXITED_FMT" = "[Proces beëindigd: %d]";
 "RESTART" = "Herstart";

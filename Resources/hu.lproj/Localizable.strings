@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Hivatkozás megnyitása";
 "MENU_COPY" = "Másolás";
 "MENU_PASTE" = "Beillesztés";
+"MENU_OPEN_MAN" = "Man oldal megnyitása";
 "PROC_COMPLETED" = "[Folyamat befejezve]";
 "PROC_EXITED_FMT" = "[Folyamat leállt: %d]";
 "RESTART" = "Újraindítás";

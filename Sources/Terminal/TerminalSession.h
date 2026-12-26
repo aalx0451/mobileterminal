@@ -31,6 +31,10 @@ requestClipboardReadForSelection:(char)selection
 @property (nonatomic, copy, readonly) NSString *foregroundProcess;
 @property (nonatomic, copy, readonly) NSString *cwd;
 @property (nonatomic, copy) NSString *overrideTitle;
+@property (nonatomic, copy) NSString *themeName;
+@property (nonatomic, copy) NSArray *directArgv;
+@property (nonatomic, assign) BOOL formatManOverstrike;
+@property (nonatomic, assign) BOOL scrollToTopOnExit;
 
 @property (nonatomic, assign, readonly) NSUInteger paletteVersion;
 @property (nonatomic, assign, readonly) uint32_t *paletteOverrides;
@@ -61,6 +65,7 @@ requestClipboardReadForSelection:(char)selection
 - (void)sendMouseEvent:(vt_mouse_event_t)ev button:(int)button col:(int)col row:(int)row mods:(unsigned)mods;
 - (void)sendFocusEvent:(BOOL)focused;
 - (NSString *)linkURIAtId:(uint16_t)linkId;
+- (NSInteger)effectiveThemeIndex;
 - (void)setScrollbackMax:(int)scrollbackMax;
 - (NSString *)extractPlainTextFromRow:(int)startRow col:(int)startCol
                                 toRow:(int)endRow col:(int)endCol;

@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Öppna länk";
 "MENU_COPY" = "Kopiera";
 "MENU_PASTE" = "Klistra in";
+"MENU_OPEN_MAN" = "Öppna man-sida";
 "PROC_COMPLETED" = "[Process slutförd]";
 "PROC_EXITED_FMT" = "[Process avslutad: %d]";
 "RESTART" = "Starta om";

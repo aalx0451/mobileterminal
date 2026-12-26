@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Mở liên kết";
 "MENU_COPY" = "Sao chép";
 "MENU_PASTE" = "Dán";
+"MENU_OPEN_MAN" = "Mở trang man";
 "PROC_COMPLETED" = "[Tiến trình đã hoàn tất]";
 "PROC_EXITED_FMT" = "[Tiến trình đã thoát: %d]";
 "RESTART" = "Khởi động lại";

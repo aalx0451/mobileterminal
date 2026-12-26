@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "فتح الرابط";
 "MENU_COPY" = "نسخ";
 "MENU_PASTE" = "لصق";
+"MENU_OPEN_MAN" = "فتح صفحة man";
 "PROC_COMPLETED" = "[اكتملت العملية]";
 "PROC_EXITED_FMT" = "[انتهت العملية: %d]";
 "RESTART" = "إعادة التشغيل";

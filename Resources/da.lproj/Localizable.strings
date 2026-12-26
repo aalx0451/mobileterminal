@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Åbn link";
 "MENU_COPY" = "Kopier";
 "MENU_PASTE" = "Sæt ind";
+"MENU_OPEN_MAN" = "Åbn man-side";
 "PROC_COMPLETED" = "[Proces fuldført]";
 "PROC_EXITED_FMT" = "[Proces afsluttet: %d]";
 "RESTART" = "Genstart";

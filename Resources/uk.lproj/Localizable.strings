@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Відкрити посилання";
 "MENU_COPY" = "Скопіювати";
 "MENU_PASTE" = "Вставити";
+"MENU_OPEN_MAN" = "Відкрити man-сторінку";
 "PROC_COMPLETED" = "[Процес завершено]";
 "PROC_EXITED_FMT" = "[Процес завершився: %d]";
 "RESTART" = "Повторити";

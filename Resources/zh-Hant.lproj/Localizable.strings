@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "打開連結";
 "MENU_COPY" = "拷貝";
 "MENU_PASTE" = "貼上";
+"MENU_OPEN_MAN" = "打開 man 手冊頁";
 "PROC_COMPLETED" = "[程序已完成]";
 "PROC_EXITED_FMT" = "[程序已結束：%d]";
 "RESTART" = "重新啟動";

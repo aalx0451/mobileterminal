@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "링크 열기";
 "MENU_COPY" = "복사";
 "MENU_PASTE" = "붙여넣기";
+"MENU_OPEN_MAN" = "man 페이지 열기";
 "PROC_COMPLETED" = "[프로세스가 완료됨]";
 "PROC_EXITED_FMT" = "[프로세스 종료됨: %d]";
 "RESTART" = "다시 시작";

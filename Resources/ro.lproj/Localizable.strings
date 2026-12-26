@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Deschideți linkul";
 "MENU_COPY" = "Copiați";
 "MENU_PASTE" = "Lipiți";
+"MENU_OPEN_MAN" = "Deschide pagina man";
 "PROC_COMPLETED" = "[Proces finalizat]";
 "PROC_EXITED_FMT" = "[Proces încheiat: %d]";
 "RESTART" = "Reporniți";

@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Ouvrir le lien";
 "MENU_COPY" = "Copier";
 "MENU_PASTE" = "Coller";
+"MENU_OPEN_MAN" = "Ouvrir la page man";
 "PROC_COMPLETED" = "[Opération terminée]";
 "PROC_EXITED_FMT" = "[Processus terminé : %d]";
 "RESTART" = "Redémarrer";

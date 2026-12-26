@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Otvoriť odkaz";
 "MENU_COPY" = "Kopírovať";
 "MENU_PASTE" = "Vložiť";
+"MENU_OPEN_MAN" = "Otvoriť manuálovú stránku";
 "PROC_COMPLETED" = "[Proces dokončený]";
 "PROC_EXITED_FMT" = "[Proces ukončený: %d]";
 "RESTART" = "Reštartovať";

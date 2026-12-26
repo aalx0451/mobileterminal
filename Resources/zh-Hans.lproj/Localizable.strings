@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "打开链接";
 "MENU_COPY" = "拷贝";
 "MENU_PASTE" = "粘贴";
+"MENU_OPEN_MAN" = "打开 man 手册页";
 "PROC_COMPLETED" = "[进程已完成]";
 "PROC_EXITED_FMT" = "[进程已退出：%d]";
 "RESTART" = "重新启动";

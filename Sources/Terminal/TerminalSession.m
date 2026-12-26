@@ -35,6 +35,10 @@
     int _pxH;
     NSString *_initialCommand;
     NSString *_initialCwd;
+    NSString *_themeName;
+    NSArray *_directArgv;
+    BOOL _formatManOverstrike;
+    BOOL _scrollToTopOnExit;
     uint32_t _paletteOvr[256];
     BOOL _hasPaletteOvr[256];
     uint32_t _fgOvr;
@@ -199,6 +203,10 @@ static void close_inherited_fds(void) {
 /* Resolved before forkpty so the child stays async-signal-safe. */
 typedef struct {
     BOOL userExists;
+    BOOL hasDirectArgv;
+    int directArgc;
+    char directArgv[8][256];
+    char directPath[512];
     uid_t myUid;
     uid_t targetUid;
     char user[128];
@@ -225,13 +233,36 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
         _exit(1);
     }
 
-    const char *envp[12];
+    const char *envp[16];
     int ei = 0;
     envp[ei++] = cfg->envTerm;
     envp[ei++] = cfg->envColorTerm;
     envp[ei++] = cfg->envPath;
     envp[ei++] = cfg->envSock;
     envp[ei++] = cfg->envTab;
+
+    if (cfg->hasDirectArgv && cfg->directArgc > 0) {
+        envp[ei++] = cfg->envHome;
+        envp[ei++] = cfg->envUser;
+        envp[ei++] = cfg->envLogname;
+        envp[ei++] = cfg->envShell;
+        envp[ei++] = "PAGER=cat";
+        envp[ei++] = "MANPAGER=cat";
+        envp[ei] = NULL;
+        char *argv[9];
+        for (int i = 0; i < cfg->directArgc; i++) argv[i] = (char *)cfg->directArgv[i];
+        argv[cfg->directArgc] = NULL;
+        (void)chdir(cfg->cwd[0] ? cfg->cwd : cfg->home);
+        if (cfg->directPath[0]) {
+            execve(cfg->directPath, argv, (char *const *)envp);
+        }
+        execve("/usr/bin/man", argv, (char *const *)envp);
+        execve("/usr/local/bin/man", argv, (char *const *)envp);
+        execve("/bin/man", argv, (char *const *)envp);
+        const char *msg = "\r\n\x1b[31mman utility unavailable.\x1b[0m\r\n";
+        (void)write(STDERR_FILENO, msg, strlen(msg));
+        _exit(127);
+    }
 
     if (cfg->targetUid != cfg->myUid) {
         envp[ei] = NULL;
@@ -270,7 +301,137 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
     _exit(127);
 }
 
+typedef struct {
+    unsigned char carry[64];
+    size_t carryLen;
+    int curAttr;
+} OverstrikeFilter;
+
+static size_t os_utf8_len(unsigned char b) {
+    if (b < 0x80) return 1;
+    if ((b & 0xE0) == 0xC0) return 2;
+    if ((b & 0xF0) == 0xE0) return 3;
+    if ((b & 0xF8) == 0xF0) return 4;
+    return 1;
+}
+
+static void os_set_attr(OverstrikeFilter *f, vt_term_t *vt, int want) {
+    if (f->curAttr == want) return;
+    if (f->curAttr != 0) {
+        static const char rst[] = "\x1b[0m";
+        vt_term_feed(vt, rst, sizeof(rst) - 1);
+    }
+    if (want & 1) {
+        static const char bld[] = "\x1b[1m";
+        vt_term_feed(vt, bld, sizeof(bld) - 1);
+    }
+    if (want & 4) {
+        static const char uln[] = "\x1b[4m";
+        vt_term_feed(vt, uln, sizeof(uln) - 1);
+    }
+    f->curAttr = want;
+}
+
+static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in, size_t inLen, BOOL flushAll) {
+    size_t total = f->carryLen + inLen;
+    if (total == 0) return;
+
+    unsigned char stackBuf[16384 + 64];
+    unsigned char *buf = stackBuf;
+    if (total > sizeof(stackBuf)) {
+        buf = (unsigned char *)malloc(total);
+        if (!buf) return;
+    }
+    if (f->carryLen > 0) memcpy(buf, f->carry, f->carryLen);
+    if (inLen > 0) memcpy(buf + f->carryLen, in, inLen);
+    f->carryLen = 0;
+
+    size_t i = 0;
+    while (i < total) {
+        unsigned char b = buf[i];
+        if (b == '\r' || b == '\n' || b == '\x1b' || b < 0x20) {
+            if (b != 0x08) os_set_attr(f, vt, 0);
+            vt_term_feed(vt, (const char *)&buf[i], 1);
+            i++;
+            continue;
+        }
+
+        size_t len1 = os_utf8_len(b);
+        if (i + len1 > total) break;
+        if (!flushAll && i + len1 == total) break;
+
+        size_t pos = i + len1;
+        const unsigned char *outCh = &buf[i];
+        size_t outLen = len1;
+        int wantAttr = 0;
+        BOOL incomplete = NO;
+
+        while (pos < total && buf[pos] == 0x08) {
+            if (pos + 1 >= total) {
+                if (!flushAll) { incomplete = YES; break; }
+                pos++;
+                break;
+            }
+            size_t len2 = os_utf8_len(buf[pos + 1]);
+            if (pos + 1 + len2 > total) {
+                if (!flushAll) { incomplete = YES; break; }
+                break;
+            }
+            const unsigned char *c2 = &buf[pos + 1];
+            BOOL outIsUs = (outLen == 1 && outCh[0] == '_');
+            BOOL c2IsUs = (len2 == 1 && c2[0] == '_');
+            if (outIsUs && !c2IsUs) {
+                wantAttr |= 4;
+                outCh = c2;
+                outLen = len2;
+            } else if (c2IsUs && !outIsUs) {
+                wantAttr |= 4;
+            } else if (outLen == len2 && memcmp(outCh, c2, len2) == 0) {
+                wantAttr |= (outIsUs ? 4 : 1);
+            } else if (outLen == 1 && len2 == 1 &&
+                       ((outCh[0] == '+' && c2[0] == 'o') || (outCh[0] == 'o' && c2[0] == '+'))) {
+                outCh = (const unsigned char *)"\xe2\x80\xa2";
+                outLen = 3;
+            } else {
+                outCh = c2;
+                outLen = len2;
+            }
+            pos += 1 + len2;
+            if (!flushAll && pos == total) {
+                incomplete = YES;
+                break;
+            }
+        }
+
+        if (incomplete) break;
+
+        os_set_attr(f, vt, wantAttr);
+        vt_term_feed(vt, (const char *)outCh, outLen);
+        i = pos;
+    }
+
+    if (i < total) {
+        size_t rem = total - i;
+        if (rem > sizeof(f->carry)) rem = sizeof(f->carry);
+        memcpy(f->carry, buf + i, rem);
+        f->carryLen = rem;
+    }
+    if (flushAll) {
+        os_set_attr(f, vt, 0);
+        f->carryLen = 0;
+    }
+    if (buf != stackBuf) free(buf);
+}
+
 @implementation TerminalSession
+
+- (NSInteger)effectiveThemeIndex {
+    if (_themeName && [_themeName length] > 0) {
+        NSInteger idx = [TerminalTheme indexOfThemeNamed:_themeName];
+        if (idx >= 0) return idx;
+    }
+    return [AppSettings sharedSettings].themeIndex;
+}
 
 - (int)tabId { return _tabId; }
 - (vt_term_t *)vt { return _vt; }
@@ -378,6 +539,21 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
     if (_initialCwd && [_initialCwd length] > 0) {
         strncpy(cfg.cwd, [_initialCwd UTF8String], sizeof(cfg.cwd) - 1);
     }
+    if (_directArgv && [_directArgv count] > 0) {
+        cfg.userExists = YES;
+        cfg.hasDirectArgv = YES;
+        int argc = 0;
+        for (NSString *arg in _directArgv) {
+            if (argc >= 8) break;
+            if (![arg isKindOfClass:[NSString class]]) continue;
+            strncpy(cfg.directArgv[argc], [arg UTF8String], sizeof(cfg.directArgv[argc]) - 1);
+            argc++;
+        }
+        cfg.directArgc = argc;
+        if (argc > 0 && cfg.directArgv[0][0] == '/' && access(cfg.directArgv[0], X_OK) == 0) {
+            strncpy(cfg.directPath, cfg.directArgv[0], sizeof(cfg.directPath) - 1);
+        }
+    }
     snprintf(cfg.envTerm, sizeof(cfg.envTerm), "TERM=xterm-256color");
     snprintf(cfg.envColorTerm, sizeof(cfg.envColorTerm), "COLORTERM=truecolor");
     snprintf(cfg.envPath, sizeof(cfg.envPath), "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
@@ -425,7 +601,7 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
     [NSThread detachNewThreadSelector:@selector(ioLoop:) toTarget:self withObject:nil];
 
     NSString *cmd = _initialCommand;
-    if (cmd && [cmd length] > 0 && pw && pw->pw_uid == getuid()) {
+    if (!_directArgv && cmd && [cmd length] > 0 && pw && pw->pw_uid == getuid()) {
         struct stat st;
         const char *cstr = [cmd UTF8String];
         if (stat(cstr, &st) == 0 && S_ISDIR(st.st_mode)) {
@@ -502,6 +678,9 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
         int fd = _masterFd;
         int wfd = _wakePipe[0];
         BOOL syncPending = NO;
+        BOOL useOsFilter = _formatManOverstrike;
+        OverstrikeFilter osFilter;
+        memset(&osFilter, 0, sizeof(osFilter));
 
         while (!_closed && fd >= 0) {
             struct pollfd fds[2];
@@ -523,6 +702,12 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
                 break;
             }
             if (pr == 0) {
+                if (useOsFilter && osFilter.carryLen > 0) {
+                    vt_term_lock(_vt);
+                    os_feed(&osFilter, _vt, NULL, 0, YES);
+                    vt_term_unlock(_vt);
+                    [self scheduleRedraw];
+                }
                 if (syncPending) {
                     vt_term_lock(_vt);
                     bool sync = vt_term_sync_output(_vt);
@@ -540,7 +725,11 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
                 if (n > 0) {
                     if (_closed) break;
                     vt_term_lock(_vt);
-                    vt_term_feed(_vt, buf, (size_t)n);
+                    if (useOsFilter) {
+                        os_feed(&osFilter, _vt, (const unsigned char *)buf, (size_t)n, NO);
+                    } else {
+                        vt_term_feed(_vt, buf, (size_t)n);
+                    }
                     bool sync = vt_term_sync_output(_vt);
                     vt_term_unlock(_vt);
                     if (sync) {
@@ -558,6 +747,17 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
         }
 
         if (_closed) return;
+
+        if (useOsFilter && (osFilter.carryLen > 0 || osFilter.curAttr != 0)) {
+            vt_term_lock(_vt);
+            os_feed(&osFilter, _vt, NULL, 0, YES);
+            vt_term_unlock(_vt);
+        }
+        if (_scrollToTopOnExit) {
+            vt_term_lock(_vt);
+            vt_term_set_scrollback_offset(_vt, vt_term_scrollback_count(_vt));
+            vt_term_unlock(_vt);
+        }
 
         int exitStatus = 0;
         pid_t pid = _pid;
@@ -881,7 +1081,7 @@ static size_t b64_encode(const uint8_t *src, size_t len, char *dst) {
 }
 
 - (BOOL)handleQueryColor:(int)which index:(int)index r:(uint8_t *)r g:(uint8_t *)g b:(uint8_t *)b {
-    TerminalTheme *theme = [TerminalTheme themeAtIndex:[AppSettings sharedSettings].themeIndex];
+    TerminalTheme *theme = [TerminalTheme themeAtIndex:[self effectiveThemeIndex]];
     uint32_t rgb = 0;
     if (which == 10) rgb = _hasFgOvr ? _fgOvr : [theme foregroundRGB];
     else if (which == 11) rgb = _hasBgOvr ? _bgOvr : [theme backgroundRGB];

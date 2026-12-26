@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Buka Pautan";
 "MENU_COPY" = "Salin";
 "MENU_PASTE" = "Tampal";
+"MENU_OPEN_MAN" = "Buka Halaman man";
 "PROC_COMPLETED" = "[Proses selesai]";
 "PROC_EXITED_FMT" = "[Proses tamat: %d]";
 "RESTART" = "Mula Semula";

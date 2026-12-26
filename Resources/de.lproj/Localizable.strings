@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Link öffnen";
 "MENU_COPY" = "Kopieren";
 "MENU_PASTE" = "Einsetzen";
+"MENU_OPEN_MAN" = "Manpage öffnen";
 "PROC_COMPLETED" = "[Prozess beendet]";
 "PROC_EXITED_FMT" = "[Prozess beendet (%d)]";
 "RESTART" = "Neu starten";

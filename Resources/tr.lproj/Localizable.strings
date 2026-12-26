@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Bağlantıyı Aç";
 "MENU_COPY" = "Kopyala";
 "MENU_PASTE" = "Yapıştır";
+"MENU_OPEN_MAN" = "man sayfasını aç";
 "PROC_COMPLETED" = "[İşlem tamamlandı]";
 "PROC_EXITED_FMT" = "[İşlem sonlandı: %d]";
 "RESTART" = "Yeniden Başlat";

@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "פתח קישור";
 "MENU_COPY" = "העתק";
 "MENU_PASTE" = "הדבק";
+"MENU_OPEN_MAN" = "פתח דף man";
 "PROC_COMPLETED" = "[התהליך הושלם]";
 "PROC_EXITED_FMT" = "[התהליך הסתיים: %d]";
 "RESTART" = "הפעל מחדש";

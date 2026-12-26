@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Avaa linkki";
 "MENU_COPY" = "Kopioi";
 "MENU_PASTE" = "Sijoita";
+"MENU_OPEN_MAN" = "Avaa man-sivu";
 "PROC_COMPLETED" = "[Prosessi valmis]";
 "PROC_EXITED_FMT" = "[Prosessi päättyi: %d]";
 "RESTART" = "Käynnistä uudelleen";

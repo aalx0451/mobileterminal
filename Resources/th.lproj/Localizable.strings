@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "เปิดลิงก์";
 "MENU_COPY" = "คัดลอก";
 "MENU_PASTE" = "วาง";
+"MENU_OPEN_MAN" = "เปิดหน้า man";
 "PROC_COMPLETED" = "[กระบวนการเสร็จสิ้น]";
 "PROC_EXITED_FMT" = "[กระบวนการจบลง: %d]";
 "RESTART" = "เริ่มใหม่";

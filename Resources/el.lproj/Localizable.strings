@@ -36,6 +36,7 @@
 "MENU_OPEN_LINK" = "Άνοιγμα συνδέσμου";
 "MENU_COPY" = "Αντιγραφή";
 "MENU_PASTE" = "Επικόλληση";
+"MENU_OPEN_MAN" = "Άνοιγμα σελίδας man";
 "PROC_COMPLETED" = "[Η διεργασία ολοκληρώθηκε]";
 "PROC_EXITED_FMT" = "[Η διεργασία τερματίστηκε: %d]";
 "RESTART" = "Επανεκκίνηση";
