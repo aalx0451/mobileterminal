@@ -491,7 +491,7 @@ static const CGFloat kTabBarHeight = 30.0f;
         return @{
             @"ok": @YES,
             @"pong": @YES,
-            @"version": @"2.0",
+            @"version": @"2.1",
             @"tabs": @([_sessions count]),
             @"configDir": [AppSettings sharedSettings].activeConfigDir,
         };
