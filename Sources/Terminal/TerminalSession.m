@@ -1,9 +1,14 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import "TerminalSession.h"
 #import "Settings.h"
 #import "Themes.h"
+#include "FdUtils.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <poll.h>
 #include <pwd.h>
 #include <signal.h>
@@ -16,14 +21,24 @@
 #include <unistd.h>
 #include <util.h>
 
+@interface TerminalIOContext : NSObject
+@property (nonatomic, assign) int masterFd;
+@property (nonatomic, assign) int wakeReadFd;
+@property (nonatomic, assign) uint32_t gen;
+@end
+
+@implementation TerminalIOContext
+@end
+
 @interface TerminalSession ()
 {
     int _tabId;
     vt_term_t *_vt;
     int _masterFd;
-    int _wakePipe[2];
+    int _wakeWriteFd;
     pid_t _pid;
     volatile int _closed;
+    volatile uint32_t _ioGen;
     volatile BOOL _running;
     volatile BOOL _hasExited;
     int _exitStatus;
@@ -101,21 +116,6 @@ static void cb_progress_changed(void *ctx, int state, int progress) {
     [(__bridge TerminalSession *)ctx handleProgressChanged:state progress:progress];
 }
 
-static void write_all(int fd, const char *data, size_t len) {
-    if (fd < 0 || !data || len == 0) return;
-    size_t sent = 0;
-    while (sent < len) {
-        ssize_t n = write(fd, data + sent, len - sent);
-        if (n > 0) {
-            sent += (size_t)n;
-        } else if (n < 0 && errno == EINTR) {
-            continue;
-        } else {
-            break;
-        }
-    }
-}
-
 static BOOL IsShellName(NSString *name) {
     if (!name || [name length] == 0) return YES;
     NSString *n = [name lowercaseString];
@@ -186,18 +186,6 @@ static NSString *LookupProcessName(pid_t pid) {
     return nil;
 }
 
-static void set_cloexec_fd(int fd) {
-    if (fd < 0) return;
-    int fl = fcntl(fd, F_GETFD);
-    if (fl >= 0) fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
-}
-
-static void set_nonblock_fd(int fd) {
-    if (fd < 0) return;
-    int fl = fcntl(fd, F_GETFL);
-    if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-}
-
 static void close_inherited_fds(void) {
     int maxfd = getdtablesize();
     if (maxfd <= 0 || maxfd > 1024) maxfd = 1024;
@@ -261,11 +249,12 @@ static void exec_prepared_shell(const SpawnConfig *cfg) {
         if (cfg->directPath[0]) {
             execve(cfg->directPath, argv, (char *const *)envp);
         }
-        execve("/usr/bin/man", argv, (char *const *)envp);
-        execve("/usr/local/bin/man", argv, (char *const *)envp);
-        execve("/bin/man", argv, (char *const *)envp);
-        const char *msg = "\r\n\x1b[31mman utility unavailable.\x1b[0m\r\n";
-        (void)write(STDERR_FILENO, msg, strlen(msg));
+        const char *pre = "\r\n\x1b[31m";
+        const char *cmdName = argv[0] ? argv[0] : "command";
+        const char *post = ": command unavailable.\x1b[0m\r\n";
+        (void)write(STDERR_FILENO, pre, strlen(pre));
+        (void)write(STDERR_FILENO, cmdName, strlen(cmdName));
+        (void)write(STDERR_FILENO, post, strlen(post));
         _exit(127);
     }
 
@@ -487,8 +476,7 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
     if (self) {
         _tabId = tabId;
         _masterFd = -1;
-        _wakePipe[0] = -1;
-        _wakePipe[1] = -1;
+        _wakeWriteFd = -1;
         _pid = -1;
         _cols = cols < 2 ? 80 : cols;
         _rows = rows < 1 ? 24 : rows;
@@ -518,8 +506,7 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
 
 - (void)dealloc {
     [self close];
-    if (_wakePipe[0] >= 0) { close(_wakePipe[0]); _wakePipe[0] = -1; }
-    if (_wakePipe[1] >= 0) { close(_wakePipe[1]); _wakePipe[1] = -1; }
+    if (_wakeWriteFd >= 0) { close(_wakeWriteFd); _wakeWriteFd = -1; }
     if (_vt) {
         vt_term_free(_vt);
         _vt = NULL;
@@ -600,21 +587,22 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
     snprintf(cfg.envLogname, sizeof(cfg.envLogname), "LOGNAME=%s", cfg.user);
     snprintf(cfg.envShell, sizeof(cfg.envShell), "SHELL=%s", cfg.shell);
 
-    if (_wakePipe[0] >= 0) { close(_wakePipe[0]); _wakePipe[0] = -1; }
-    if (_wakePipe[1] >= 0) { close(_wakePipe[1]); _wakePipe[1] = -1; }
-    if (pipe(_wakePipe) == 0) {
-        set_cloexec_fd(_wakePipe[0]);
-        set_cloexec_fd(_wakePipe[1]);
-        set_nonblock_fd(_wakePipe[0]);
-        set_nonblock_fd(_wakePipe[1]);
+    int wake[2] = { -1, -1 };
+    if (pipe(wake) == 0) {
+        set_cloexec(wake[0]);
+        set_cloexec(wake[1]);
+        set_nonblock(wake[0]);
+        set_nonblock(wake[1]);
     } else {
-        _wakePipe[0] = -1;
-        _wakePipe[1] = -1;
+        wake[0] = -1;
+        wake[1] = -1;
     }
 
     int master = -1;
     pid_t pid = forkpty(&master, NULL, NULL, &ws);
     if (pid < 0) {
+        if (wake[0] >= 0) close(wake[0]);
+        if (wake[1] >= 0) close(wake[1]);
         const char *msg = "\r\n\x1b[31mFailed to fork child process.\x1b[0m\r\n";
         vt_term_lock(_vt);
         vt_term_feed(_vt, msg, strlen(msg));
@@ -625,16 +613,24 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
         return;
     }
     if (pid == 0) {
+        if (wake[0] >= 0) close(wake[0]);
+        if (wake[1] >= 0) close(wake[1]);
         exec_prepared_shell(&cfg);
     }
 
-    set_cloexec_fd(master);
+    set_cloexec(master);
+    uint32_t gen = __sync_add_and_fetch(&_ioGen, 1);
+    _wakeWriteFd = wake[1];
     _masterFd = master;
     _pid = pid;
     _running = YES;
     _displayTitle = [user isEqualToString:@"mobile"] ? @"~" : user;
 
-    [NSThread detachNewThreadSelector:@selector(ioLoop:) toTarget:self withObject:nil];
+    TerminalIOContext *ctx = [[TerminalIOContext alloc] init];
+    ctx.masterFd = master;
+    ctx.wakeReadFd = wake[0];
+    ctx.gen = gen;
+    [NSThread detachNewThreadSelector:@selector(ioLoop:) toTarget:self withObject:ctx];
 
     NSString *cmd = _initialCommand;
     if (!_directArgv && cmd && [cmd length] > 0 && pw && pw->pw_uid == getuid()) {
@@ -656,12 +652,12 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
     self.delegate = savedDelegate;
     vt_term_lock(_vt);
     vt_term_reset(_vt, true);
-    vt_term_unlock(_vt);
     memset(_hasPaletteOvr, 0, sizeof(_hasPaletteOvr));
     _hasFgOvr = NO;
     _hasBgOvr = NO;
     _hasCursorOvr = NO;
     _paletteVersion++;
+    vt_term_unlock(_vt);
     _oscTitle = nil;
     _overrideTitle = nil;
     _fgProcess = nil;
@@ -679,18 +675,21 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
 
 - (void)close {
     if (!__sync_bool_compare_and_swap(&_closed, 0, 1)) return;
+    __sync_add_and_fetch(&_ioGen, 1);
     _running = NO;
     self.delegate = nil;
 
-    if (_wakePipe[1] >= 0) {
-        char b = 1;
-        (void)write(_wakePipe[1], &b, 1);
-    }
-
-    int fd = _masterFd;
     _masterFd = -1;
     pid_t pid = _pid;
     _pid = -1;
+
+    int wwrite = _wakeWriteFd;
+    _wakeWriteFd = -1;
+    if (wwrite >= 0) {
+        char b = 1;
+        (void)write(wwrite, &b, 1);
+        close(wwrite);
+    }
 
     if (pid > 0) {
         if (killpg(pid, SIGHUP) != 0) kill(pid, SIGHUP);
@@ -705,22 +704,20 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
             (void)waitpid(pid, &st, WNOHANG);
         });
     }
-    if (fd >= 0) {
-        close(fd);
-    }
 }
 
-- (void)ioLoop:(id)unused {
+- (void)ioLoop:(TerminalIOContext *)ctx {
     @autoreleasepool {
         char buf[16384];
-        int fd = _masterFd;
-        int wfd = _wakePipe[0];
+        int fd = ctx.masterFd;
+        int wfd = ctx.wakeReadFd;
+        uint32_t gen = ctx.gen;
         BOOL syncPending = NO;
         BOOL useOsFilter = _formatManOverstrike;
         OverstrikeFilter osFilter;
         memset(&osFilter, 0, sizeof(osFilter));
 
-        while (!_closed && fd >= 0) {
+        while (!_closed && _ioGen == gen && fd >= 0) {
             struct pollfd fds[2];
             nfds_t nfds = 0;
             fds[nfds].fd = fd;
@@ -739,20 +736,23 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
                 if (errno == EINTR) continue;
                 break;
             }
+            if (_closed || _ioGen != gen) break;
             if (pr == 0) {
                 if (useOsFilter && osFilter.carryLen > 0) {
                     vt_term_lock(_vt);
-                    os_feed(&osFilter, _vt, NULL, 0, YES);
+                    if (!_closed && _ioGen == gen) {
+                        os_feed(&osFilter, _vt, NULL, 0, YES);
+                    }
                     vt_term_unlock(_vt);
-                    [self scheduleRedraw];
+                    if (!_closed && _ioGen == gen) [self scheduleRedraw];
                 }
                 if (syncPending) {
                     vt_term_lock(_vt);
-                    bool sync = vt_term_sync_output(_vt);
+                    bool sync = (!_closed && _ioGen == gen) ? vt_term_sync_output(_vt) : false;
                     vt_term_unlock(_vt);
                     if (!sync) {
                         syncPending = NO;
-                        [self scheduleRedraw];
+                        if (!_closed && _ioGen == gen) [self scheduleRedraw];
                     }
                 }
                 continue;
@@ -761,8 +761,12 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
             if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
                 ssize_t n = read(fd, buf, sizeof(buf));
                 if (n > 0) {
-                    if (_closed) break;
+                    if (_closed || _ioGen != gen) break;
                     vt_term_lock(_vt);
+                    if (_closed || _ioGen != gen) {
+                        vt_term_unlock(_vt);
+                        break;
+                    }
                     if (useOsFilter) {
                         os_feed(&osFilter, _vt, (const unsigned char *)buf, (size_t)n, NO);
                     } else {
@@ -784,11 +788,15 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
             }
         }
 
-        if (_closed) return;
+        if (wfd >= 0) close(wfd);
+        if (_closed || _ioGen != gen) {
+            if (fd >= 0) close(fd);
+            return;
+        }
 
         if (useOsFilter && (osFilter.carryLen > 0 || osFilter.curAttr != 0)) {
             vt_term_lock(_vt);
-            os_feed(&osFilter, _vt, NULL, 0, YES);
+            if (!_closed && _ioGen == gen) os_feed(&osFilter, _vt, NULL, 0, YES);
             vt_term_unlock(_vt);
         }
 
@@ -804,19 +812,18 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
                     break;
                 }
                 if (r < 0 && errno == ECHILD) break;
-                if (_closed) break;
+                if (_closed || _ioGen != gen) break;
                 usleep(25000);
             }
-            (void)__sync_bool_compare_and_swap(&_pid, pid, -1);
+            if (_ioGen == gen) (void)__sync_bool_compare_and_swap(&_pid, pid, -1);
         }
 
-        int curFd = _masterFd;
-        if (curFd >= 0 && curFd == fd && __sync_bool_compare_and_swap(&_masterFd, curFd, -1)) {
-            close(curFd);
-        }
+        if (_ioGen == gen) (void)__sync_bool_compare_and_swap(&_masterFd, fd, -1);
+        if (fd >= 0) close(fd);
+        if (_closed || _ioGen != gen) return;
         _running = NO;
 
-        if (!_closed) {
+        if (!_closed && _ioGen == gen) {
             _hasExited = YES;
             _exitStatus = exitStatus;
             _progressState = 0;
@@ -826,6 +833,10 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
                 act = ExitActionLine;
             }
             vt_term_lock(_vt);
+            if (_closed || _ioGen != gen) {
+                vt_term_unlock(_vt);
+                return;
+            }
             if (act == ExitActionLine) {
                 NSString *exitMsg = (exitStatus != 0)
                     ? [NSString stringWithFormat:NSLocalizedString(@"PROC_EXITED_FMT", nil), exitStatus]
@@ -842,7 +853,7 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
             }
             vt_term_unlock(_vt);
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (self->_closed) return;
+                if (self->_closed || self->_ioGen != gen) return;
                 [self scheduleRedraw];
                 if ([self.delegate respondsToSelector:@selector(terminalSessionDidExit:status:)]) {
                     [self.delegate terminalSessionDidExit:self status:exitStatus];
@@ -1184,7 +1195,7 @@ static size_t b64_encode(const uint8_t *src, size_t len, char *dst) {
         for (int c = c0; c <= c1; c++) {
             const vt_cell_t *cell = &line[c];
             if (cell->attrs & VT_ATTR_WIDE_CONT) continue;
-            if (blen + 4 >= (CFIndex)(sizeof(buf) / sizeof(buf[0]))) {
+            if (blen + 6 >= (CFIndex)(sizeof(buf) / sizeof(buf[0]))) {
                 CFStringAppendCharacters((__bridge CFMutableStringRef)lineStr, buf, blen);
                 blen = 0;
             }
@@ -1197,7 +1208,14 @@ static size_t b64_encode(const uint8_t *src, size_t len, char *dst) {
                 buf[blen++] = (unichar)(0xDC00 + (v & 0x3FF));
             }
             for (int k = 0; k < 2 && cell->comb[k]; k++) {
-                buf[blen++] = (unichar)cell->comb[k];
+                uint32_t cc = cell->comb[k];
+                if (cc <= 0xFFFF) {
+                    buf[blen++] = (unichar)cc;
+                } else {
+                    uint32_t v = cc - 0x10000;
+                    buf[blen++] = (unichar)(0xD800 + (v >> 10));
+                    buf[blen++] = (unichar)(0xDC00 + (v & 0x3FF));
+                }
             }
         }
         if (blen > 0) {

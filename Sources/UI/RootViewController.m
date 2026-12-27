@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import "RootViewController.h"
 #import "ControlServer.h"
 #import "Settings.h"
@@ -137,6 +143,7 @@ static const NSInteger kTabProgressTag = 9103;
     [self addSessionWithCommand:[AppSettings sharedSettings].launchArgs
                             cwd:nil
                           title:nil
+                          theme:nil
                            cols:initCols
                            rows:initRows
                      skipLayout:YES];
@@ -607,16 +614,16 @@ static const NSInteger kTabProgressTag = 9103;
 
     if (_dragLastTouchInBarX < leftBound + edgeZone) {
         CGFloat frac = MAX(0.0f, MIN(1.0f, (leftBound + edgeZone - _dragLastTouchInBarX) / edgeZone));
-        speed = -ceilf(frac * 7.0f);
+        speed = -CGCeil(frac * 7.0f);
     } else if (_dragLastTouchInBarX > rightBound - edgeZone) {
         CGFloat frac = MAX(0.0f, MIN(1.0f, (_dragLastTouchInBarX - (rightBound - edgeZone)) / edgeZone));
-        speed = ceilf(frac * 7.0f);
+        speed = CGCeil(frac * 7.0f);
     }
 
     if (speed != 0.0f) {
         CGFloat curOffX = _tabScroll.contentOffset.x;
         CGFloat nextOffX = MAX(0.0f, MIN(maxOffX, curOffX + speed));
-        if (fabsf(nextOffX - curOffX) > 0.1f) {
+        if (CGFabs(nextOffX - curOffX) > 0.1f) {
             _tabScroll.contentOffset = CGPointMake(nextOffX, 0.0f);
             CGPoint ptInScroll = CGPointMake(_dragLastTouchInBarX - leftBound + nextOffX, kTabBarHeight * 0.5f);
             [self updateTabDragWithLocationInScroll:ptInScroll];
@@ -707,15 +714,12 @@ static const NSInteger kTabProgressTag = 9103;
             return NO;
         }
         CGPoint vel = [_tabPan velocityInView:_tabScroll];
-        return fabsf(vel.x) > fabsf(vel.y) * 0.8f;
+        return CGFabs(vel.x) > CGFabs(vel.y) * 0.8f;
     }
     return YES;
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
-    if (gr == _tabLongPress || gr == _tabPan || other == _tabLongPress || other == _tabPan) {
-        return NO;
-    }
     return NO;
 }
 
@@ -742,6 +746,7 @@ static const NSInteger kTabProgressTag = 9103;
 - (TerminalSession *)addSessionWithCommand:(NSString *)cmd
                                        cwd:(NSString *)cwd
                                      title:(NSString *)title
+                                     theme:(NSString *)theme
                                       cols:(int)cols
                                       rows:(int)rows
                                 skipLayout:(BOOL)skipLayout {
@@ -754,6 +759,7 @@ static const NSInteger kTabProgressTag = 9103;
                                                     initialCommand:cmd
                                                         initialCwd:cwd];
     if ([title length]) sess.overrideTitle = title;
+    if ([theme length]) sess.themeName = theme;
     sess.delegate = self;
     [_sessions addObject:sess];
     _activeIndex = (NSInteger)[_sessions count] - 1;
@@ -796,7 +802,7 @@ static const NSInteger kTabProgressTag = 9103;
     if ([_sessions count] == 0) {
         int c = 80, r = 24;
         [_terminalView estimatedCols:&c rows:&r];
-        [self addSessionWithCommand:nil cwd:nil title:nil cols:c rows:r skipLayout:NO];
+        [self addSessionWithCommand:nil cwd:nil title:nil theme:nil cols:c rows:r skipLayout:NO];
         return;
     }
     if (_activeIndex == idx) {
@@ -835,7 +841,7 @@ static const NSInteger kTabProgressTag = 9103;
 - (void)newTabTapped {
     int c = 80, r = 24;
     [_terminalView estimatedCols:&c rows:&r];
-    [self addSessionWithCommand:nil cwd:nil title:nil cols:c rows:r skipLayout:NO];
+    [self addSessionWithCommand:nil cwd:nil title:nil theme:nil cols:c rows:r skipLayout:NO];
 }
 
 - (void)addTabLongPressed:(UILongPressGestureRecognizer *)gr {
@@ -870,10 +876,7 @@ static const NSInteger kTabProgressTag = 9103;
     NSString *themeName = [names objectAtIndex:(NSUInteger)idx];
     int c = 80, r = 24;
     [_terminalView estimatedCols:&c rows:&r];
-    TerminalSession *s = [self addSessionWithCommand:nil cwd:nil title:nil cols:c rows:r skipLayout:YES];
-    s.themeName = themeName;
-    _terminalView.session = s;
-    [self layoutContent];
+    [self addSessionWithCommand:nil cwd:nil title:nil theme:themeName cols:c rows:r skipLayout:NO];
 }
 
 - (void)tabTapped:(UIButton *)btn {
@@ -923,15 +926,15 @@ static const NSInteger kTabProgressTag = 9103;
     CGRect endFrame = [[info objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
     CGRect local = [self.view convertRect:endFrame fromView:nil];
     CGFloat overlap = MAX(0.0f, CGRectGetMaxY(self.view.bounds) - local.origin.y);
-    if (fabsf(overlap - _keyboardHeight) < 0.5f) return;
+    if (CGFabs(overlap - _keyboardHeight) < 0.5f) return;
 
     double dur = [[info objectForKey:UIKeyboardAnimationDurationUserInfoKey] doubleValue];
     UIViewAnimationCurve curve = (UIViewAnimationCurve)[[info objectForKey:UIKeyboardAnimationCurveUserInfoKey] integerValue];
     UIViewAnimationOptions opts = (UIViewAnimationOptions)(curve << 16) | UIViewAnimationOptionBeginFromCurrentState;
-    BOOL growing = (overlap < _keyboardHeight);
+    BOOL terminalExpanding = (overlap < _keyboardHeight);
     _keyboardHeight = overlap;
 
-    if (growing) {
+    if (terminalExpanding) {
         [self updateFramesWithoutRebuild];
         [_terminalView recalculateGridAndResizePty];
     } else {
@@ -1049,10 +1052,7 @@ static const NSInteger kTabProgressTag = 9103;
         }
         int c = 80, r = 24;
         [_terminalView estimatedCols:&c rows:&r];
-        TerminalSession *s = [self addSessionWithCommand:ocmd cwd:cwd title:title cols:c rows:r skipLayout:YES];
-        if (themeCanonical) s.themeName = themeCanonical;
-        _terminalView.session = s;
-        [self layoutContent];
+        TerminalSession *s = [self addSessionWithCommand:ocmd cwd:cwd title:title theme:themeCanonical cols:c rows:r skipLayout:NO];
         return @{ @"ok": @YES, @"id": @(s.tabId) };
     }
 
@@ -1393,12 +1393,12 @@ static NSString *ShellSingleQuote(NSString *s) {
 
     if (S_ISDIR(st.st_mode)) {
         NSString *cmd = [NSString stringWithFormat:@"cd %@", ShellSingleQuote(path)];
-        [self addSessionWithCommand:cmd cwd:path title:nil cols:c rows:r skipLayout:NO];
+        [self addSessionWithCommand:cmd cwd:path title:nil theme:nil cols:c rows:r skipLayout:NO];
     } else {
         NSString *parent = [path stringByDeletingLastPathComponent];
         NSString *cmd = [NSString stringWithFormat:@"cd %@ && \"${EDITOR:-less}\" %@",
                          ShellSingleQuote(parent), ShellSingleQuote(path)];
-        [self addSessionWithCommand:cmd cwd:parent title:nil cols:c rows:r skipLayout:NO];
+        [self addSessionWithCommand:cmd cwd:parent title:nil theme:nil cols:c rows:r skipLayout:NO];
     }
 }
 

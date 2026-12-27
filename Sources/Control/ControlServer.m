@@ -1,32 +1,35 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import "ControlServer.h"
-#include <errno.h>
-#include <fcntl.h>
+#include "FdUtils.h"
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
+@interface ControlServerIOContext : NSObject
+@property (nonatomic, assign) int listenFd;
+@property (nonatomic, assign) int wakeReadFd;
+@property (nonatomic, assign) uint32_t gen;
+@end
+
+@implementation ControlServerIOContext
+@end
+
 @interface ControlServer ()
 {
     int _listenFd;
-    int _wakePipe[2];
+    int _wakeWriteFd;
+    volatile uint32_t _ioGen;
     volatile BOOL _running;
     NSString *_socketPath;
 }
 @end
-
-static void set_cloexec(int fd) {
-    if (fd < 0) return;
-    int fl = fcntl(fd, F_GETFD);
-    if (fl >= 0) fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
-}
-
-static void set_nonblock(int fd) {
-    if (fd < 0) return;
-    int fl = fcntl(fd, F_GETFL);
-    if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-}
 
 @implementation ControlServer
 
@@ -34,8 +37,7 @@ static void set_nonblock(int fd) {
     self = [super init];
     if (self) {
         _listenFd = -1;
-        _wakePipe[0] = -1;
-        _wakePipe[1] = -1;
+        _wakeWriteFd = -1;
     }
     return self;
 }
@@ -74,34 +76,42 @@ static void set_nonblock(int fd) {
         return NO;
     }
 
-    if (pipe(_wakePipe) == 0) {
-        set_cloexec(_wakePipe[0]);
-        set_cloexec(_wakePipe[1]);
-        set_nonblock(_wakePipe[0]);
-        set_nonblock(_wakePipe[1]);
+    int wake[2] = { -1, -1 };
+    if (pipe(wake) == 0) {
+        set_cloexec(wake[0]);
+        set_cloexec(wake[1]);
+        set_nonblock(wake[0]);
+        set_nonblock(wake[1]);
     } else {
-        _wakePipe[0] = -1;
-        _wakePipe[1] = -1;
+        wake[0] = -1;
+        wake[1] = -1;
     }
 
+    uint32_t gen = __sync_add_and_fetch(&_ioGen, 1);
+    _wakeWriteFd = wake[1];
     _listenFd = fd;
     _running = YES;
-    [NSThread detachNewThreadSelector:@selector(acceptLoop) toTarget:self withObject:nil];
+    ControlServerIOContext *ctx = [[ControlServerIOContext alloc] init];
+    ctx.listenFd = fd;
+    ctx.wakeReadFd = wake[0];
+    ctx.gen = gen;
+    [NSThread detachNewThreadSelector:@selector(acceptLoop:) toTarget:self withObject:ctx];
     return YES;
 }
 
 - (void)stop {
-    if (!_running && _listenFd < 0) return;
+    if (!_running && _listenFd < 0 && _wakeWriteFd < 0) return;
     _running = NO;
-    if (_wakePipe[1] >= 0) {
-        char b = 1;
-        (void)write(_wakePipe[1], &b, 1);
-    }
-    int fd = _listenFd;
+    __sync_add_and_fetch(&_ioGen, 1);
+    self.delegate = nil;
     _listenFd = -1;
-    if (fd >= 0) {
-        shutdown(fd, SHUT_RDWR);
-        close(fd);
+
+    int wwrite = _wakeWriteFd;
+    _wakeWriteFd = -1;
+    if (wwrite >= 0) {
+        char b = 1;
+        (void)write(wwrite, &b, 1);
+        close(wwrite);
     }
     if (_socketPath) {
         unlink([_socketPath UTF8String]);
@@ -110,24 +120,24 @@ static void set_nonblock(int fd) {
 
 - (void)dealloc {
     [self stop];
-    if (_wakePipe[0] >= 0) { close(_wakePipe[0]); _wakePipe[0] = -1; }
-    if (_wakePipe[1] >= 0) { close(_wakePipe[1]); _wakePipe[1] = -1; }
+    if (_wakeWriteFd >= 0) { close(_wakeWriteFd); _wakeWriteFd = -1; }
 }
 
-- (void)acceptLoop {
+- (void)acceptLoop:(ControlServerIOContext *)ctx {
     @autoreleasepool {
-        while (_running) {
-            int lfd = _listenFd;
-            if (lfd < 0) break;
+        int lfd = ctx.listenFd;
+        int wfd = ctx.wakeReadFd;
+        uint32_t gen = ctx.gen;
 
+        while (_running && _ioGen == gen && lfd >= 0) {
             struct pollfd fds[2];
             nfds_t nfds = 0;
             fds[nfds].fd = lfd;
             fds[nfds].events = POLLIN;
             fds[nfds].revents = 0;
             nfds++;
-            if (_wakePipe[0] >= 0) {
-                fds[nfds].fd = _wakePipe[0];
+            if (wfd >= 0) {
+                fds[nfds].fd = wfd;
                 fds[nfds].events = POLLIN;
                 fds[nfds].revents = 0;
                 nfds++;
@@ -138,6 +148,7 @@ static void set_nonblock(int fd) {
                 if (errno == EINTR) continue;
                 break;
             }
+            if (!_running || _ioGen != gen) break;
             if (rc == 0) continue;
             if (nfds > 1 && (fds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
                 break;
@@ -152,21 +163,33 @@ static void set_nonblock(int fd) {
                 if (errno == EINTR || errno == EAGAIN) continue;
                 break;
             }
+            if (!_running || _ioGen != gen) {
+                close(cfd);
+                break;
+            }
             set_cloexec(cfd);
             int one = 1;
             setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
             @autoreleasepool {
-                [self handleClient:cfd];
+                [self handleClient:cfd gen:gen];
             }
             close(cfd);
         }
+
+        if (wfd >= 0) close(wfd);
+        if (lfd >= 0) {
+            shutdown(lfd, SHUT_RDWR);
+            close(lfd);
+        }
+        if (_ioGen == gen) (void)__sync_bool_compare_and_swap(&_listenFd, lfd, -1);
     }
 }
 
-- (void)handleClient:(int)cfd {
+- (void)handleClient:(int)cfd gen:(uint32_t)gen {
     NSMutableData *buf = [NSMutableData data];
     char tmp[4096];
     while ([buf length] < 1024 * 1024) {
+        if (!_running || _ioGen != gen) return;
         struct pollfd pfd;
         pfd.fd = cfd;
         pfd.events = POLLIN;
@@ -178,7 +201,7 @@ static void set_nonblock(int fd) {
         [buf appendBytes:tmp length:(NSUInteger)n];
         if (memchr(tmp, '\n', (size_t)n) != NULL) break;
     }
-    if ([buf length] == 0) return;
+    if ([buf length] == 0 || !_running || _ioGen != gen) return;
 
     NSData *trimmed = buf;
     const char *bytes = (const char *)[buf bytes];
@@ -189,10 +212,11 @@ static void set_nonblock(int fd) {
     __block NSDictionary *resp = nil;
     if (![obj isKindOfClass:[NSDictionary class]]) {
         resp = @{ @"ok": @NO, @"error": @"invalid json" };
-    } else if (_running) {
+    } else if (_running && _ioGen == gen) {
         dispatch_sync(dispatch_get_main_queue(), ^{
-            if (self->_running && self.delegate) {
-                resp = [self.delegate controlHandleCommand:(NSDictionary *)obj];
+            id<ControlServerDelegate> del = self.delegate;
+            if (self->_running && self->_ioGen == gen && del) {
+                resp = [del controlHandleCommand:(NSDictionary *)obj];
             } else {
                 resp = @{ @"ok": @NO, @"error": @"closing" };
             }
@@ -202,8 +226,8 @@ static void set_nonblock(int fd) {
 
     NSData *out = [NSJSONSerialization dataWithJSONObject:resp options:0 error:nil];
     if (out) {
-        (void)write(cfd, [out bytes], [out length]);
-        (void)write(cfd, "\n", 1);
+        write_all(cfd, [out bytes], [out length]);
+        write_all(cfd, "\n", 1);
     }
 }
 

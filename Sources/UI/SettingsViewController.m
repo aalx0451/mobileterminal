@@ -1,6 +1,13 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import "SettingsViewController.h"
 #import "Settings.h"
 #import "Themes.h"
+#import "SkeuoChrome.h"
 #import <QuartzCore/QuartzCore.h>
 
 #define L(k) NSLocalizedString(k, nil)
@@ -385,7 +392,7 @@ static NSString *TabBarThemeTitle(TabBarThemeMode mode) {
     sc.apportionsSegmentWidthsByContent = YES;
     [sc sizeToFit];
     CGFloat maxW = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) ? 310.0f : 220.0f;
-    CGFloat fitW = MIN(maxW, MAX(w, ceilf(sc.bounds.size.width) + 24.0f));
+    CGFloat fitW = MIN(maxW, MAX(w, CGCeil(sc.bounds.size.width) + 24.0f));
     sc.frame = CGRectMake(0.0f, 0.0f, fitW, 28.0f);
     sc.selectedSegmentIndex = MAX(0, MIN((NSInteger)[items count] - 1, sel));
     sc.tag = tag;
@@ -442,7 +449,7 @@ static NSString *TabBarThemeTitle(TabBarThemeMode mode) {
 }
 
 - (void)scrollbackSliderChanged:(UISlider *)sl {
-    NSInteger snapped = (NSInteger)(floorf(sl.value / 500.0f + 0.5f) * 500.0f);
+    NSInteger snapped = (NSInteger)(CGFloor(sl.value / 500.0f + 0.5f) * 500.0f);
     if (snapped < 500) snapped = 500;
     if (snapped > 20000) snapped = 20000;
     AppSettings *s = [AppSettings sharedSettings];

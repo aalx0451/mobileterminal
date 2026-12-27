@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import "SkeuoChrome.h"
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
@@ -219,8 +225,8 @@ static void PresentHUDView(UIView *parent, UIView *hud, NSTimeInterval fadeIn, N
     CGFloat w = MAX(ts.width, ms.width) + 32.0f;
     CGFloat h = ts.height + (ms.height > 0 ? ms.height + 6.0f : 0) + 24.0f;
 
-    UIView *hud = [[UIView alloc] initWithFrame:CGRectMake(floorf((parent.bounds.size.width - w) * 0.5f),
-                                                           floorf(parent.bounds.size.height * 0.28f), w, h)];
+    UIView *hud = [[UIView alloc] initWithFrame:CGRectMake(CGFloor((parent.bounds.size.width - w) * 0.5f),
+                                                           CGFloor(parent.bounds.size.height * 0.28f), w, h)];
     hud.tag = kHudTag;
     hud.backgroundColor = [UIColor colorWithWhite:0.05f alpha:0.84f];
     hud.layer.cornerRadius = 10.0f;
@@ -263,8 +269,8 @@ static void PresentHUDView(UIView *parent, UIView *hud, NSTimeInterval fadeIn, N
     [old removeFromSuperview];
 
     CGFloat side = 72.0f;
-    UIView *hud = [[UIView alloc] initWithFrame:CGRectMake(floorf((parent.bounds.size.width - side) * 0.5f),
-                                                           floorf(parent.bounds.size.height * 0.25f),
+    UIView *hud = [[UIView alloc] initWithFrame:CGRectMake(CGFloor((parent.bounds.size.width - side) * 0.5f),
+                                                           CGFloor(parent.bounds.size.height * 0.25f),
                                                            side, side)];
     hud.tag = kBellHudTag;
     hud.backgroundColor = [UIColor colorWithWhite:0.06f alpha:0.78f];

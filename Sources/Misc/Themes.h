@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import <UIKit/UIKit.h>
 #import <stdint.h>
 
@@ -18,6 +24,7 @@
 - (uint32_t)cursorRGB;
 
 + (NSString *)importTerminalThemeAtURL:(NSURL *)url error:(NSString **)outError;
++ (void)setCustomThemesDirectory:(NSString *)dir;
 + (NSArray *)allThemes;
 + (void)reloadCustomThemes;
 + (TerminalTheme *)themeAtIndex:(NSInteger)index;

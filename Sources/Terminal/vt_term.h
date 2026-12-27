@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #ifndef VT_TERM_H
 #define VT_TERM_H
 
@@ -115,7 +121,7 @@ typedef struct {
     uint32_t ul_color;
     uint16_t attrs;
     uint16_t link_id;
-    uint16_t comb[2];
+    uint32_t comb[2];
 } vt_cell_t;
 
 typedef struct {
@@ -175,6 +181,7 @@ int vt_term_cursor_y(const vt_term_t *t);
 bool vt_term_cursor_visible(const vt_term_t *t);
 bool vt_term_cursor_blink(const vt_term_t *t);
 vt_cursor_style_t vt_term_cursor_style(const vt_term_t *t);
+bool vt_term_has_cursor_style(const vt_term_t *t);
 bool vt_term_alt_screen(const vt_term_t *t);
 bool vt_term_reverse_video(const vt_term_t *t);
 bool vt_term_app_cursor_keys(const vt_term_t *t);

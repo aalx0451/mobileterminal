@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #include "vt_term.h"
 
 #include <ctype.h>
@@ -107,6 +113,7 @@ struct vt_term {
     bool cursor_visible;
     bool cursor_blink;
     vt_cursor_style_t cursor_style;
+    bool cursor_style_set;
     bool reverse_video;
     bool app_cursor_keys;
     bool bracketed_paste;
@@ -132,11 +139,14 @@ struct vt_term {
     bool dcs_esc;
 
     uint32_t utf8_cp;
+    uint32_t utf8_min;
     int utf8_rem;
 
     char **links;
     size_t links_cap;
     uint16_t links_count;
+    uint16_t *links_ht;
+    size_t links_ht_cap;
 
     char title[512];
     char icon_title[512];
@@ -405,14 +415,15 @@ static void restore_cursor(vt_term_t *t, const vt_saved_cursor_t *s) {
 static vt_cell_t *push_scrollback_swap(vt_term_t *t, vt_cell_t *src_cells, bool wrapped, bool has_blink, uint8_t mark) {
     vt_line_t *dst = &t->sb_lines[t->sb_head];
     vt_cell_t *recycled = dst->cells;
+    if (!recycled) {
+        recycled = (vt_cell_t *)malloc((size_t)t->cols * sizeof(vt_cell_t));
+        if (!recycled) return src_cells;
+    }
     dst->cells = src_cells;
     dst->wrapped = wrapped;
     dst->has_blink = has_blink;
     dst->mark = mark;
     dst->dirty = true;
-    if (!recycled) {
-        recycled = (vt_cell_t *)malloc((size_t)t->cols * sizeof(vt_cell_t));
-    }
     t->sb_head = (t->sb_head + 1) % t->sb_max;
     if (t->sb_count < t->sb_max)
         t->sb_count++;
@@ -730,7 +741,7 @@ static void set_dec_mode(vt_term_t *t, int mode, bool on) {
     switch (mode) {
         case 1: t->app_cursor_keys = on; break;
         case 3:
-            /* DECCOLM: clear screen and reset margins */
+            /* DECCOLM: clear screen and reset margins (fixed column width, like ?40l) */
             for (int r = 0; r < t->rows; r++) {
                 t->active[r].wrapped = false;
                 clear_line_range(&t->active[r], 0, t->cols, t->cols,
@@ -884,13 +895,13 @@ static void handle_csi(vt_term_t *t, unsigned char final) {
     if (is_sp && final == 'q') {
         int style = param_raw(t, 0, 0);
         switch (style) {
-            case 0: t->cursor_style = VT_CURSOR_BLOCK; t->cursor_blink = true; break;
-            case 1: t->cursor_style = VT_CURSOR_BLOCK; t->cursor_blink = true; break;
-            case 2: t->cursor_style = VT_CURSOR_BLOCK; t->cursor_blink = false; break;
-            case 3: t->cursor_style = VT_CURSOR_UNDERLINE; t->cursor_blink = true; break;
-            case 4: t->cursor_style = VT_CURSOR_UNDERLINE; t->cursor_blink = false; break;
-            case 5: t->cursor_style = VT_CURSOR_BAR; t->cursor_blink = true; break;
-            case 6: t->cursor_style = VT_CURSOR_BAR; t->cursor_blink = false; break;
+            case 0: t->cursor_style = VT_CURSOR_BLOCK; t->cursor_style_set = false; t->cursor_blink = true; break;
+            case 1: t->cursor_style = VT_CURSOR_BLOCK; t->cursor_style_set = true; t->cursor_blink = true; break;
+            case 2: t->cursor_style = VT_CURSOR_BLOCK; t->cursor_style_set = true; t->cursor_blink = false; break;
+            case 3: t->cursor_style = VT_CURSOR_UNDERLINE; t->cursor_style_set = true; t->cursor_blink = true; break;
+            case 4: t->cursor_style = VT_CURSOR_UNDERLINE; t->cursor_style_set = true; t->cursor_blink = false; break;
+            case 5: t->cursor_style = VT_CURSOR_BAR; t->cursor_style_set = true; t->cursor_blink = true; break;
+            case 6: t->cursor_style = VT_CURSOR_BAR; t->cursor_style_set = true; t->cursor_blink = false; break;
             default: break;
         }
         mark_row_dirty(t, t->cur_y);
@@ -1262,29 +1273,165 @@ static void osc_append(vt_term_t *t, char c) {
     t->osc_buf[t->osc_len++] = c;
 }
 
+static void mark_lines_links(const vt_line_t *lines, int nlines, int cols, uint8_t *used, uint16_t max_id) {
+    if (!lines) return;
+    for (int r = 0; r < nlines; r++) {
+        const vt_cell_t *cells = lines[r].cells;
+        if (!cells) continue;
+        for (int c = 0; c < cols; c++) {
+            uint16_t id = cells[c].link_id;
+            if (id > 0 && id <= max_id) used[id] = 1;
+        }
+    }
+}
+
+static uint32_t fnv1a_str(const char *s, size_t len) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < len; i++) {
+        h ^= (unsigned char)s[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static bool links_ht_rebuild(vt_term_t *t, size_t new_cap) {
+    if (new_cap < 512) new_cap = 512;
+    size_t cap = 512;
+    while (cap < new_cap && cap < (size_t)VT_LINK_SLOTS * 2) cap <<= 1;
+    uint16_t *ht = (uint16_t *)calloc(cap, sizeof(uint16_t));
+    if (!ht) return false;
+    size_t mask = cap - 1;
+    for (uint16_t i = 1; i <= t->links_count; i++) {
+        if (!t->links[i]) continue;
+        size_t idx = (size_t)(fnv1a_str(t->links[i], strlen(t->links[i])) & mask);
+        while (ht[idx]) idx = (idx + 1) & mask;
+        ht[idx] = i;
+    }
+    free(t->links_ht);
+    t->links_ht = ht;
+    t->links_ht_cap = cap;
+    return true;
+}
+
+static void links_ht_insert(vt_term_t *t, uint16_t slot, uint32_t h) {
+    if (!t->links_ht || t->links_ht_cap == 0) return;
+    size_t mask = t->links_ht_cap - 1;
+    size_t idx = (size_t)(h & mask);
+    while (t->links_ht[idx]) idx = (idx + 1) & mask;
+    t->links_ht[idx] = slot;
+}
+
+static uint16_t gc_links(vt_term_t *t, uint16_t *out_freed) {
+    if (out_freed) *out_freed = 0;
+    if (!t->links || t->links_count == 0) return 0;
+    uint16_t n = t->links_count;
+    uint8_t *used = (uint8_t *)calloc((size_t)n + 1, 1);
+    if (!used) return 0;
+
+    if (t->cur_link_id > 0 && t->cur_link_id <= n) used[t->cur_link_id] = 1;
+    if (t->saved_pri.link_id > 0 && t->saved_pri.link_id <= n) used[t->saved_pri.link_id] = 1;
+    if (t->saved_alt.link_id > 0 && t->saved_alt.link_id <= n) used[t->saved_alt.link_id] = 1;
+
+    mark_lines_links(t->pri_lines, t->rows, t->cols, used, n);
+    mark_lines_links(t->alt_lines, t->rows, t->cols, used, n);
+    mark_lines_links(t->sb_lines, t->sb_max, t->cols, used, n);
+
+    uint16_t freed = 0;
+    uint16_t new_max = 0;
+    for (uint16_t i = 1; i <= n; i++) {
+        if (!t->links[i]) continue;
+        if (!used[i]) {
+            free(t->links[i]);
+            t->links[i] = NULL;
+            freed++;
+        } else {
+            new_max = i;
+        }
+    }
+    t->links_count = new_max;
+    free(used);
+    if (t->links_ht) {
+        if (!links_ht_rebuild(t, t->links_ht_cap)) {
+            free(t->links_ht);
+            t->links_ht = NULL;
+            t->links_ht_cap = 0;
+        }
+    }
+    if (out_freed) *out_freed = freed;
+    for (uint16_t i = 1; i <= new_max; i++) {
+        if (!t->links[i]) return i;
+    }
+    return 0;
+}
+
+static bool links_grow(vt_term_t *t) {
+    size_t ncap = t->links_cap ? t->links_cap * 2 : 256;
+    if (ncap > VT_LINK_SLOTS) ncap = VT_LINK_SLOTS;
+    if (ncap <= t->links_cap) return false;
+    char **nl = (char **)realloc(t->links, ncap * sizeof(char *));
+    if (!nl) return false;
+    memset(nl + t->links_cap, 0, (ncap - t->links_cap) * sizeof(char *));
+    t->links = nl;
+    t->links_cap = ncap;
+    if (!links_ht_rebuild(t, ncap * 2)) {
+        free(t->links_ht);
+        t->links_ht = NULL;
+        t->links_ht_cap = 0;
+    }
+    return true;
+}
+
 static uint16_t intern_link(vt_term_t *t, const char *uri) {
     if (!uri || !uri[0]) return 0;
     size_t ulen = strlen(uri);
     if (ulen > VT_LINK_MAX_URI) return 0;
+
+    uint32_t h = fnv1a_str(uri, ulen);
+    if (t->links_ht && t->links_ht_cap > 0) {
+        size_t mask = t->links_ht_cap - 1;
+        size_t idx = (size_t)(h & mask);
+        while (t->links_ht[idx]) {
+            uint16_t id = t->links_ht[idx];
+            if (id <= t->links_count && t->links[id] && strcmp(t->links[id], uri) == 0)
+                return id;
+            idx = (idx + 1) & mask;
+        }
+    } else if (t->links_count > 0) {
+        for (uint16_t i = 1; i <= t->links_count; i++) {
+            if (t->links[i] && strcmp(t->links[i], uri) == 0) return i;
+        }
+    }
+
+    uint16_t slot = 0;
     for (uint16_t i = 1; i <= t->links_count; i++) {
-        if (t->links[i] && strcmp(t->links[i], uri) == 0) return i;
+        if (!t->links[i]) {
+            slot = i;
+            break;
+        }
     }
-    if (t->links_count >= VT_LINK_SLOTS - 1) return 0;
-    size_t need = (size_t)t->links_count + 2;
-    if (need > t->links_cap) {
-        size_t ncap = t->links_cap ? t->links_cap * 2 : 256;
-        if (ncap > VT_LINK_SLOTS) ncap = VT_LINK_SLOTS;
-        char **nl = (char **)realloc(t->links, ncap * sizeof(char *));
-        if (!nl) return 0;
-        memset(nl + t->links_cap, 0, (ncap - t->links_cap) * sizeof(char *));
-        t->links = nl;
-        t->links_cap = ncap;
+    if (!slot) {
+        if (t->links_cap >= 256 &&
+            ((size_t)t->links_count + 2 > t->links_cap || t->links_count >= VT_LINK_SLOTS - 1)) {
+            uint16_t freed = 0;
+            slot = gc_links(t, &freed);
+            if (freed < t->links_cap / 4 && t->links_cap < VT_LINK_SLOTS &&
+                (size_t)t->links_count + 2 > t->links_cap) {
+                (void)links_grow(t);
+            }
+        }
+        if (!slot) {
+            if (t->links_count >= VT_LINK_SLOTS - 1) return 0;
+            if ((size_t)t->links_count + 2 > t->links_cap && !links_grow(t)) return 0;
+            slot = (uint16_t)(t->links_count + 1);
+        }
     }
-    uint16_t slot = (uint16_t)(t->links_count + 1);
+
     t->links[slot] = (char *)malloc(ulen + 1);
     if (!t->links[slot]) return 0;
     memcpy(t->links[slot], uri, ulen + 1);
-    t->links_count = slot;
+    if (slot > t->links_count) t->links_count = slot;
+    if (!t->links_ht && t->links_cap > 0) (void)links_ht_rebuild(t, t->links_cap * 2);
+    else links_ht_insert(t, slot, h);
     return slot;
 }
 
@@ -1296,6 +1443,9 @@ static void clear_links(vt_term_t *t) {
         free(t->links);
         t->links = NULL;
     }
+    free(t->links_ht);
+    t->links_ht = NULL;
+    t->links_ht_cap = 0;
     t->links_cap = 0;
     t->links_count = 0;
     t->cur_link_id = 0;
@@ -1538,7 +1688,7 @@ static void handle_print(vt_term_t *t, uint32_t cp) {
         vt_cell_t *cell = &t->active[t->cur_y].cells[tx];
         if (cell->attrs & VT_ATTR_WIDE_CONT && tx > 0)
             cell = &t->active[t->cur_y].cells[tx - 1];
-        if (cp <= 0xFFFF && cell->cp != 0) {
+        if (cell->cp != 0) {
             if (cp == 0xFE0F && !(cell->attrs & VT_ATTR_WIDE) &&
                 ((cell->cp >= 0x2300 && cell->cp <= 0x2BFF) || cell->cp >= 0x1F000) &&
                 tx + 1 < t->cols) {
@@ -1550,8 +1700,8 @@ static void handle_print(vt_term_t *t, uint32_t cp) {
                 cont->attrs = VT_ATTR_WIDE_CONT;
                 if (t->cur_x == tx + 1 && t->cur_x + 1 < t->cols) t->cur_x++;
             }
-            if (cell->comb[0] == 0) cell->comb[0] = (uint16_t)cp;
-            else if (cell->comb[1] == 0) cell->comb[1] = (uint16_t)cp;
+            if (cell->comb[0] == 0) cell->comb[0] = cp;
+            else if (cell->comb[1] == 0) cell->comb[1] = cp;
             mark_row_dirty(t, t->cur_y);
         }
         return;
@@ -1692,25 +1842,32 @@ static void feed_byte(vt_term_t *t, unsigned char c) {
             if (c < 0x80) {
                 handle_print(t, c);
             } else if ((c & 0xE0) == 0xC0) {
+                if (t->utf8_rem > 0) handle_print(t, 0xFFFD);
                 t->utf8_cp = c & 0x1F;
+                t->utf8_min = 0x80;
                 t->utf8_rem = 1;
             } else if ((c & 0xF0) == 0xE0) {
+                if (t->utf8_rem > 0) handle_print(t, 0xFFFD);
                 t->utf8_cp = c & 0x0F;
+                t->utf8_min = 0x800;
                 t->utf8_rem = 2;
             } else if ((c & 0xF8) == 0xF0) {
+                if (t->utf8_rem > 0) handle_print(t, 0xFFFD);
                 t->utf8_cp = c & 0x07;
+                t->utf8_min = 0x10000;
                 t->utf8_rem = 3;
             } else if ((c & 0xC0) == 0x80 && t->utf8_rem > 0) {
                 t->utf8_cp = (t->utf8_cp << 6) | (c & 0x3F);
                 t->utf8_rem--;
                 if (t->utf8_rem == 0) {
                     uint32_t cp = t->utf8_cp;
-                    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+                    if (cp < t->utf8_min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
                         cp = 0xFFFD;
                     handle_print(t, cp);
                 }
             } else {
                 t->utf8_rem = 0;
+                t->utf8_min = 0;
                 handle_print(t, 0xFFFD);
             }
             break;
@@ -1936,6 +2093,7 @@ void vt_term_reset(vt_term_t *t, bool hard) {
     t->cursor_visible = true;
     t->cursor_blink = true;
     t->cursor_style = VT_CURSOR_BLOCK;
+    t->cursor_style_set = false;
     t->reverse_video = false;
     t->app_cursor_keys = false;
     t->bracketed_paste = false;
@@ -1954,6 +2112,7 @@ void vt_term_reset(vt_term_t *t, bool hard) {
     t->charsets[3] = 'B';
     t->state = ST_GROUND;
     t->utf8_rem = 0;
+    t->utf8_min = 0;
     t->osc_len = 0;
     t->osc_esc = false;
     t->dcs_esc = false;
@@ -2406,6 +2565,7 @@ void vt_term_clear_scrollback(vt_term_t *t) {
     t->sb_head = 0;
     t->sb_count = 0;
     t->sb_offset = 0;
+    gc_links(t, NULL);
     t->all_dirty = true;
     t->any_dirty = true;
 }
@@ -2510,6 +2670,7 @@ int vt_term_cursor_y(const vt_term_t *t) { return t->cur_y; }
 bool vt_term_cursor_visible(const vt_term_t *t) { return t->cursor_visible; }
 bool vt_term_cursor_blink(const vt_term_t *t) { return t->cursor_blink; }
 vt_cursor_style_t vt_term_cursor_style(const vt_term_t *t) { return t->cursor_style; }
+bool vt_term_has_cursor_style(const vt_term_t *t) { return t->cursor_style_set; }
 bool vt_term_alt_screen(const vt_term_t *t) { return t->on_alt; }
 bool vt_term_reverse_video(const vt_term_t *t) { return t->reverse_video; }
 bool vt_term_app_cursor_keys(const vt_term_t *t) { return t->app_cursor_keys; }

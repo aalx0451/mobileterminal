@@ -1,5 +1,10 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #include <errno.h>
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,24 +28,44 @@ static void sb_init(sbuf_t *b) {
     if (b->data) b->data[0] = '\0';
 }
 
-static void sb_reserve(sbuf_t *b, size_t extra) {
-    if (b->len + extra + 1 <= b->cap) return;
-    while (b->cap < b->len + extra + 1) b->cap *= 2;
-    char *nd = (char *)realloc(b->data, b->cap);
-    if (nd) b->data = nd;
+static int sb_reserve(sbuf_t *b, size_t extra) {
+    if (!b->data) return 0;
+    size_t need = b->len + extra + 1;
+    if (need <= b->len) {
+        free(b->data);
+        b->data = NULL;
+        b->len = 0;
+        b->cap = 0;
+        return 0;
+    }
+    if (need <= b->cap) return 1;
+    size_t ncap = b->cap ? b->cap : 256;
+    while (ncap < need) {
+        if (ncap > ((size_t)-1) / 2) { ncap = need; break; }
+        ncap *= 2;
+    }
+    char *nd = (char *)realloc(b->data, ncap);
+    if (!nd) {
+        free(b->data);
+        b->data = NULL;
+        b->len = 0;
+        b->cap = 0;
+        return 0;
+    }
+    b->data = nd;
+    b->cap = ncap;
+    return 1;
 }
 
 static void sb_putc(sbuf_t *b, char c) {
-    sb_reserve(b, 1);
-    if (!b->data) return;
+    if (!sb_reserve(b, 1)) return;
     b->data[b->len++] = c;
     b->data[b->len] = '\0';
 }
 
 static void sb_puts(sbuf_t *b, const char *s) {
     size_t n = strlen(s);
-    sb_reserve(b, n);
-    if (!b->data) return;
+    if (!sb_reserve(b, n)) return;
     memcpy(b->data + b->len, s, n);
     b->len += n;
     b->data[b->len] = '\0';
@@ -129,10 +154,17 @@ static int send_request(const char *json, char **out_resp) {
     size_t len = strlen(json), sent = 0;
     while (sent < len) {
         ssize_t n = write(fd, json + sent, len - sent);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) { close(fd); return 1; }
         sent += (size_t)n;
     }
-    write(fd, "\n", 1);
+    for (;;) {
+        ssize_t n = write(fd, "\n", 1);
+        if (n == 1) break;
+        if (n < 0 && errno == EINTR) continue;
+        close(fd);
+        return 1;
+    }
 
     size_t cap = 4096, rlen = 0;
     char *resp = (char *)malloc(cap);
@@ -199,10 +231,24 @@ int main(int argc, char **argv) {
     } else if (strcmp(cmd, "open") == 0) {
         const char *ocmd = NULL, *title = NULL, *cwd = NULL, *theme = NULL;
         for (int i = 2; i < argc; i++) {
-            if (strcmp(argv[i], "--cmd") == 0 && i + 1 < argc) ocmd = argv[++i];
-            else if (strcmp(argv[i], "--title") == 0 && i + 1 < argc) title = argv[++i];
-            else if (strcmp(argv[i], "--cwd") == 0 && i + 1 < argc) cwd = argv[++i];
-            else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) theme = argv[++i];
+            const char *arg = argv[i];
+            if (strcmp(arg, "--cmd") == 0 || strcmp(arg, "--title") == 0 ||
+                strcmp(arg, "--cwd") == 0 || strcmp(arg, "--theme") == 0) {
+                if (i + 1 >= argc) {
+                    free(b.data);
+                    fprintf(stderr, "mterm: option '%s' requires an argument\n", arg);
+                    return 1;
+                }
+                const char *val = argv[++i];
+                if (strcmp(arg, "--cmd") == 0) ocmd = val;
+                else if (strcmp(arg, "--title") == 0) title = val;
+                else if (strcmp(arg, "--cwd") == 0) cwd = val;
+                else theme = val;
+            } else {
+                free(b.data);
+                fprintf(stderr, "mterm: unknown option '%s'\n", arg);
+                return 1;
+            }
         }
         sb_puts(&b, "{\"cmd\":\"open\"");
         if (ocmd)  { sb_puts(&b, ",\"command\":"); sb_json_str(&b, ocmd); }
@@ -260,7 +306,7 @@ int main(int argc, char **argv) {
             char *end = NULL;
             errno = 0;
             double sz = strtod(argv[3], &end);
-            if (errno != 0 || end == argv[3] || *end != '\0' || !isfinite(sz) || sz <= 0.0) {
+            if (errno != 0 || end == argv[3] || *end != '\0' || !(sz > 0.0 && sz <= 1024.0)) {
                 free(b.data);
                 fprintf(stderr, "mterm: invalid font size '%s'\n", argv[3]);
                 return 1;
@@ -281,6 +327,11 @@ int main(int argc, char **argv) {
     } else {
         free(b.data);
         usage();
+        return 1;
+    }
+
+    if (!b.data) {
+        fputs("mterm: out of memory\n", stderr);
         return 1;
     }
 

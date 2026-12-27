@@ -1,3 +1,10 @@
+/*
+ * Copyright (C) 2008-2010 MobileTerminal contributors
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import "Settings.h"
 #import "Themes.h"
 #import <CoreText/CoreText.h>
@@ -6,9 +13,6 @@
 #include <unistd.h>
 
 static NSString *const kMobileTermBaseDir    = @"/var/mobileterm";
-static NSString *const kMobileTermConfigPath = @"/var/mobileterm/config.json";
-static NSString *const kMobileTermFontsDir   = @"/var/mobileterm/fonts";
-static NSString *const kMobileTermKeysPath   = @"/var/mobileterm/keys.json";
 static NSString *const kMobileTermSocketPath = @"/var/mobileterm/control.sock";
 
 NSString *const kAppSettingsDidReloadNotification = @"AppSettingsDidReloadNotification";
@@ -27,7 +31,6 @@ static NSArray *gCachedMonoFonts = nil;
     NSString *_activeKeysPath;
     NSString *_activeSocketPath;
     BOOL _customFontsScanned;
-    BOOL _customThemesScanned;
 
     NSMutableArray *_watchSources;
     BOOL _reloadPending;
@@ -86,6 +89,7 @@ static NSArray *gCachedMonoFonts = nil;
 
     _activeConfigPath = [_activeConfigDir stringByAppendingPathComponent:@"config.json"];
     _activeThemesDir  = [_activeConfigDir stringByAppendingPathComponent:@"themes"];
+    [TerminalTheme setCustomThemesDirectory:_activeThemesDir];
     _activeFontsDir   = [_activeConfigDir stringByAppendingPathComponent:@"fonts"];
     _activeKeysPath   = [_activeConfigDir stringByAppendingPathComponent:@"keys.json"];
     _activeSocketPath = [_activeConfigDir stringByAppendingPathComponent:@"control.sock"];
@@ -269,7 +273,7 @@ static NSArray *gCachedMonoFonts = nil;
         }
     }
 
-    if (_fontSize < 7.0f || _fontSize > 32.0f) _fontSize = [AppSettings defaultFontSize];
+    if (_fontSize < 7.0f || _fontSize > 28.0f) _fontSize = [AppSettings defaultFontSize];
     if (_lineSpacing < 0.0f || _lineSpacing > 10.0f) _lineSpacing = 1.0f;
     if (_scrollbackLines < 500) _scrollbackLines = 500;
     if (_scrollbackLines > 20000) _scrollbackLines = 20000;
@@ -282,7 +286,6 @@ static NSArray *gCachedMonoFonts = nil;
     NSInteger idx = [TerminalTheme indexOfThemeNamed:_themeName];
     if (idx < 0) {
         [TerminalTheme reloadCustomThemes];
-        _customThemesScanned = YES;
         idx = [TerminalTheme indexOfThemeNamed:_themeName];
     }
     _themeIndex = (idx >= 0) ? idx : 0;
@@ -309,7 +312,6 @@ static NSArray *gCachedMonoFonts = nil;
     [self ensureConfigDirectory];
     [self registerCustomFonts];
     [TerminalTheme reloadCustomThemes];
-    _customThemesScanned = YES;
     [self loadFast];
     if (![[NSFileManager defaultManager] fileExistsAtPath:_activeConfigPath]) {
         [self save];

@@ -51,7 +51,7 @@ LAUNCH_IMAGES = \
 INCS      = -ISources -ISources/Misc -ISources/Control -ISources/Terminal -ISources/UI
 OPTFLAGS ?= -flto=full -O3 -fvisibility=hidden
 CFLAGS   ?= $(OPTFLAGS) -Wall -Wextra -Wno-unused-parameter -std=gnu99 $(INCS)
-OBJCFLAGS ?= $(OPTFLAGS) -Wall -Wno-unused-parameter -Wno-deprecated-declarations -fobjc-arc $(INCS)
+OBJCFLAGS ?= $(OPTFLAGS) -Wall -Wno-unused-parameter -fobjc-arc $(INCS)
 LDFLAGS  ?= -flto=full -Wl,-S,-dead_strip -lobjc -lutil \
 	-framework Foundation \
 	-framework UIKit \
@@ -116,10 +116,6 @@ deb: app tool
 	$vprintf '\tSTAGE\t%s\n' '$(PKG_DIR)'
 	$Vrm -rf $(PKG_DIR)
 	$Vmkdir -p -m 755 $(PKG_DIR)/Applications $(PKG_DIR)/usr/bin $(PKG_DIR)/DEBIAN
-	$Vfor f in $(ICONS); do \
-		[ -f "Resources/$$f" ] && cp "Resources/$$f" $(APP_DIR)/ || true; \
-	done
-	$Vcp Info.plist $(APP_DIR)/Info.plist
 	$Vcp -a $(APP_DIR) $(PKG_DIR)/Applications/
 	$Vcp -a $(TOOL_BIN) $(PKG_DIR)/usr/bin/mterm
 	$Vchmod 0755 $(PKG_DIR)/usr/bin/mterm

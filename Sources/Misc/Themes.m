@@ -1,10 +1,15 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import "Themes.h"
 #import "vt_term.h"
 #include <stdio.h>
 #include <string.h>
 
-NSString *const kMobileTermThemesDir = @"/var/mobileterm/themes";
-
+static NSString *gThemesDir = nil;
 static NSMutableArray *gAllThemes = nil;
 
 @interface TerminalTheme ()
@@ -125,7 +130,6 @@ static BOOL RGBIsDark(uint32_t rgb) {
                    selection:(uint32_t)sel
                   hasCustomS:(BOOL)hasCustomS
                         dark:(BOOL)dark
-                      custom:(BOOL)custom
                         ansi:(const uint32_t[16])ansi {
     self = [super init];
     if (self) {
@@ -179,7 +183,7 @@ static BOOL RGBIsDark(uint32_t rgb) {
     if (!name || [name length] == 0) name = @"Custom Theme";
 
     return [[TerminalTheme alloc] initWithName:name bg:bg fg:fg cursor:cur cursorText:curTxt
-                                     selection:sel hasCustomS:hasSel dark:dark custom:YES ansi:ansi];
+                                     selection:sel hasCustomS:hasSel dark:dark ansi:ansi];
 }
 
 + (instancetype)themeFromTerminalPlist:(NSDictionary *)dict fallbackName:(NSString *)fallbackName {
@@ -209,7 +213,7 @@ static BOOL RGBIsDark(uint32_t rgb) {
     if (!name || [name length] == 0) name = @"Custom Theme";
 
     return [[TerminalTheme alloc] initWithName:name bg:bg fg:fg cursor:cur cursorText:bg
-                                     selection:sel hasCustomS:hasSel dark:dark custom:YES ansi:ansi];
+                                     selection:sel hasCustomS:hasSel dark:dark ansi:ansi];
 }
 
 - (UIColor *)ansiColorAtIndex:(int)index {
@@ -225,6 +229,30 @@ static BOOL RGBIsDark(uint32_t rgb) {
 - (uint32_t)foregroundRGB { return _fgRGB; }
 - (uint32_t)backgroundRGB { return _bgRGB; }
 - (uint32_t)cursorRGB { return _cursorRGB; }
+
+static uint32_t RandomPastelRGB(void) {
+    float h = (float)arc4random_uniform(360) / 60.0f;
+    float s = 0.08f + (float)arc4random_uniform(15) / 100.0f;
+    float v = 0.90f + (float)arc4random_uniform(9) / 100.0f;
+    int hi = (int)h % 6;
+    float f = h - (float)((int)h);
+    float p = v * (1.0f - s);
+    float q = v * (1.0f - f * s);
+    float t = v * (1.0f - (1.0f - f) * s);
+    float r = v, g = t, b = p;
+    switch (hi) {
+        case 1: r = q; g = v; b = p; break;
+        case 2: r = p; g = v; b = t; break;
+        case 3: r = p; g = q; b = v; break;
+        case 4: r = t; g = p; b = v; break;
+        case 5: r = v; g = p; b = q; break;
+        default: break;
+    }
+    uint32_t ri = (uint32_t)(r * 255.0f + 0.5f);
+    uint32_t gi = (uint32_t)(g * 255.0f + 0.5f);
+    uint32_t bi = (uint32_t)(b * 255.0f + 0.5f);
+    return (ri << 16) | (gi << 8) | bi;
+}
 
 + (NSArray *)builtInThemes {
     const uint32_t basicAnsi[16] = {
@@ -243,19 +271,29 @@ static BOOL RGBIsDark(uint32_t rgb) {
         0x000000, 0xff3f00, 0x00bb00, 0xe7b000, 0x0072ff, 0xbb00bb, 0x00bbbb, 0xbbbbbb,
         0x555555, 0xbb0000, 0x00bb00, 0xe7b000, 0x0072ff, 0xff55ff, 0x55ffff, 0xffffff
     };
+    uint32_t solidBg = RandomPastelRGB();
 
     return @[
-        [[TerminalTheme alloc] initWithName:@"Basic"          bg:0xffffff fg:0x000000 cursor:0x929292 cursorText:0xffffff selection:0xb5d5ff hasCustomS:YES dark:NO  custom:NO ansi:basicAnsi],
-        [[TerminalTheme alloc] initWithName:@"Grass"          bg:0x13773d fg:0xfff0a5 cursor:0x8c2800 cursorText:0xfff0a5 selection:0xb64926 hasCustomS:YES dark:YES custom:NO ansi:grassAnsi],
-        [[TerminalTheme alloc] initWithName:@"Homebrew"       bg:0x000000 fg:0x28fe14 cursor:0x38fe27 cursorText:0x000000 selection:0x0900e9 hasCustomS:YES dark:YES custom:NO ansi:kStdAnsi],
-        [[TerminalTheme alloc] initWithName:@"Man Page"       bg:0xfef49c fg:0x000000 cursor:0x7f7f7f cursorText:0xfef49c selection:0xbfb875 hasCustomS:YES dark:NO  custom:NO ansi:manAnsi],
-        [[TerminalTheme alloc] initWithName:@"Novel"          bg:0xdfdbc3 fg:0x3b2322 cursor:0x73635a cursorText:0xdfdbc3 selection:0xa4a390 hasCustomS:YES dark:NO  custom:NO ansi:basicAnsi],
-        [[TerminalTheme alloc] initWithName:@"Ocean"          bg:0x224fbc fg:0xffffff cursor:0x9ec0ff cursorText:0x224fbc selection:0x216dff hasCustomS:YES dark:YES custom:NO ansi:kStdAnsi],
-        [[TerminalTheme alloc] initWithName:@"Pro"            bg:0x000000 fg:0xf2f2f2 cursor:0x8e8e93 cursorText:0x000000 selection:0x414141 hasCustomS:YES dark:YES custom:NO ansi:kStdAnsi],
-        [[TerminalTheme alloc] initWithName:@"Red Sands"      bg:0x7a251e fg:0xd7c9a7 cursor:0xffffff cursorText:0x7a251e selection:0x3d1916 hasCustomS:YES dark:YES custom:NO ansi:redSandsAnsi],
-        [[TerminalTheme alloc] initWithName:@"Silver Aerogel" bg:0xc0c0c0 fg:0x000000 cursor:0xd9d9d9 cursorText:0x000000 selection:0x656c78 hasCustomS:YES dark:NO  custom:NO ansi:basicAnsi],
-        [[TerminalTheme alloc] initWithName:@"Solid Colors"   bg:0xffffff fg:0x000000 cursor:0x929292 cursorText:0xffffff selection:0xb5d5ff hasCustomS:YES dark:NO  custom:NO ansi:basicAnsi],
+        [[TerminalTheme alloc] initWithName:@"Basic"          bg:0xffffff fg:0x000000 cursor:0x929292 cursorText:0xffffff selection:0xb5d5ff hasCustomS:YES dark:NO  ansi:basicAnsi],
+        [[TerminalTheme alloc] initWithName:@"Grass"          bg:0x13773d fg:0xfff0a5 cursor:0x8c2800 cursorText:0xfff0a5 selection:0xb64926 hasCustomS:YES dark:YES ansi:grassAnsi],
+        [[TerminalTheme alloc] initWithName:@"Homebrew"       bg:0x000000 fg:0x28fe14 cursor:0x38fe27 cursorText:0x000000 selection:0x0900e9 hasCustomS:YES dark:YES ansi:kStdAnsi],
+        [[TerminalTheme alloc] initWithName:@"Man Page"       bg:0xfef49c fg:0x000000 cursor:0x7f7f7f cursorText:0xfef49c selection:0xbfb875 hasCustomS:YES dark:NO  ansi:manAnsi],
+        [[TerminalTheme alloc] initWithName:@"Novel"          bg:0xdfdbc3 fg:0x3b2322 cursor:0x73635a cursorText:0xdfdbc3 selection:0xa4a390 hasCustomS:YES dark:NO  ansi:basicAnsi],
+        [[TerminalTheme alloc] initWithName:@"Ocean"          bg:0x224fbc fg:0xffffff cursor:0x9ec0ff cursorText:0x224fbc selection:0x216dff hasCustomS:YES dark:YES ansi:kStdAnsi],
+        [[TerminalTheme alloc] initWithName:@"Pro"            bg:0x000000 fg:0xf2f2f2 cursor:0x8e8e93 cursorText:0x000000 selection:0x414141 hasCustomS:YES dark:YES ansi:kStdAnsi],
+        [[TerminalTheme alloc] initWithName:@"Red Sands"      bg:0x7a251e fg:0xd7c9a7 cursor:0xffffff cursorText:0x7a251e selection:0x3d1916 hasCustomS:YES dark:YES ansi:redSandsAnsi],
+        [[TerminalTheme alloc] initWithName:@"Silver Aerogel" bg:0xc0c0c0 fg:0x000000 cursor:0xd9d9d9 cursorText:0x000000 selection:0x656c78 hasCustomS:YES dark:NO  ansi:basicAnsi],
+        [[TerminalTheme alloc] initWithName:@"Solid Colors"   bg:solidBg  fg:0x000000 cursor:0x7f7f7f cursorText:solidBg  selection:0xb5d5ff hasCustomS:YES dark:NO  ansi:basicAnsi],
     ];
+}
+
++ (void)setCustomThemesDirectory:(NSString *)dir {
+    gThemesDir = (dir && [dir length] > 0) ? [dir copy] : nil;
+}
+
++ (NSString *)customThemesDirectory {
+    if (gThemesDir && [gThemesDir length] > 0) return gThemesDir;
+    return @"/var/mobileterm/themes";
 }
 
 + (NSString *)importTerminalThemeAtURL:(NSURL *)url error:(NSString **)outError {
@@ -284,7 +322,7 @@ static BOOL RGBIsDark(uint32_t rgb) {
     }
 
     NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *dir = kMobileTermThemesDir;
+    NSString *dir = [self customThemesDirectory];
     if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil]) {
         dir = @"/var/mobile/Library/MobileTerminal/themes";
         if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil]) {
@@ -312,8 +350,9 @@ static BOOL RGBIsDark(uint32_t rgb) {
 + (void)reloadCustomThemes {
     NSMutableArray *list = [NSMutableArray arrayWithArray:[self builtInThemes]];
     NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *dir = [fm fileExistsAtPath:kMobileTermThemesDir]
-        ? kMobileTermThemesDir
+    NSString *primary = [self customThemesDirectory];
+    NSString *dir = [fm fileExistsAtPath:primary]
+        ? primary
         : @"/var/mobile/Library/MobileTerminal/themes";
     NSArray *files = [[fm contentsOfDirectoryAtPath:dir error:nil]
                       sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];

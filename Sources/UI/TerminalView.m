@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import "TerminalView.h"
 #import "Settings.h"
 #import "Themes.h"
@@ -11,10 +17,10 @@ static BOOL DrawBoxOrBlockGlyph(CGContextRef ctx, uint32_t cp, CGRect cellRect, 
     CGFloat y0 = cellRect.origin.y;
     CGFloat w = cellRect.size.width;
     CGFloat h = cellRect.size.height;
-    CGFloat cx = x0 + floorf(w * 0.5f * scale) / scale;
-    CGFloat cy = y0 + floorf(h * 0.5f * scale) / scale;
+    CGFloat cx = x0 + CGFloor(w * 0.5f * scale) / scale;
+    CGFloat cy = y0 + CGFloor(h * 0.5f * scale) / scale;
     CGFloat px = 1.0f / scale;
-    CGFloat lw = (w >= 9.0f) ? MAX(px, floorf(1.5f * scale) / scale) : px;
+    CGFloat lw = (w >= 9.0f) ? MAX(px, CGFloor(1.5f * scale) / scale) : px;
     CGFloat hw = lw * 2.0f;
 
     CGContextSetFillColorWithColor(ctx, color);
@@ -43,6 +49,17 @@ static BOOL DrawBoxOrBlockGlyph(CGContextRef ctx, uint32_t cp, CGRect cellRect, 
         }
         if (cp == 0x2594) { CGContextFillRect(ctx, CGRectMake(x0, y0, w, h / 8.0f)); return YES; }
         if (cp == 0x2595) { CGContextFillRect(ctx, CGRectMake(x0 + w * 7.0f / 8.0f, y0, w / 8.0f, h)); return YES; }
+        if (cp >= 0x2596 && cp <= 0x259F) {
+            /* Bitmask: TL=1, TR=2, BL=4, BR=8 */
+            static const uint8_t kQuad[10] = { 4, 8, 1, 13, 9, 7, 11, 2, 6, 14 };
+            uint8_t m = kQuad[cp - 0x2596];
+            CGFloat qw = w * 0.5f, qh = h * 0.5f;
+            if (m & 1) CGContextFillRect(ctx, CGRectMake(x0,      y0,      qw, qh));
+            if (m & 2) CGContextFillRect(ctx, CGRectMake(x0 + qw, y0,      qw, qh));
+            if (m & 4) CGContextFillRect(ctx, CGRectMake(x0,      y0 + qh, qw, qh));
+            if (m & 8) CGContextFillRect(ctx, CGRectMake(x0 + qw, y0 + qh, qw, qh));
+            return YES;
+        }
         return NO;
     }
 
@@ -179,7 +196,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
 
-    CGFloat cx = floorf(self.bounds.size.width * 0.5f);
+    CGFloat cx = CGFloor(self.bounds.size.width * 0.5f);
     CGFloat stemW = 2.0f;
     CGFloat dotR = 5.5f;
     UIColor *blue = [UIColor colorWithRed:0.12f green:0.38f blue:0.85f alpha:1.0f];
@@ -523,11 +540,11 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     CGSize adv = CGSizeZero;
     CTFontGetAdvancesForGlyphs(_fontReg, kCTFontDefaultOrientation, &glyph, &adv, 1);
     CGFloat scale = [[UIScreen mainScreen] scale];
-    _cellW = MAX(4.0f, ceilf(adv.width * scale) / scale);
+    _cellW = MAX(4.0f, CGCeil(adv.width * scale) / scale);
     _ascent = CTFontGetAscent(_fontReg);
     _descent = CTFontGetDescent(_fontReg);
     CGFloat rawH = _ascent + _descent + CTFontGetLeading(_fontReg) + s.lineSpacing;
-    _cellH = MAX(8.0f, ceilf(rawH * scale) / scale);
+    _cellH = MAX(8.0f, CGCeil(rawH * scale) / scale);
 
     if (_session && !_session.scrollToTopOnExit) {
         [_session setScrollbackMax:(int)s.scrollbackLines];
@@ -587,8 +604,8 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     }
     CGFloat availW = MAX(1.0f, self.bounds.size.width - _leftPad * 2.0f);
     CGFloat availH = MAX(1.0f, self.bounds.size.height - _topPad * 2.0f);
-    if (outCols) *outCols = MAX(10, (int)floorf(availW / _cellW));
-    if (outRows) *outRows = MAX(4, (int)floorf(availH / _cellH));
+    if (outCols) *outCols = MAX(10, (int)CGFloor(availW / _cellW));
+    if (outRows) *outRows = MAX(4, (int)CGFloor(availH / _cellH));
 }
 
 - (void)reloadKeyLayout {
@@ -630,7 +647,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     } else {
         NSString *title = [_restartBtn titleForState:UIControlStateNormal] ?: @"";
         CGSize tsz = [title sizeWithFont:_restartBtn.titleLabel.font];
-        CGFloat btnW = MAX(76.0f, MIN(w * 0.45f, ceilf(tsz.width) + 24.0f));
+        CGFloat btnW = MAX(76.0f, MIN(w * 0.45f, CGCeil(tsz.width) + 24.0f));
         _restartBtn.frame = CGRectMake(w - btnW - 10.0f, 5.0f, btnW, bannerH - 10.0f);
         _exitLabel.frame = CGRectMake(12.0f, 0.0f, MAX(40.0f, w - btnW - 28.0f), bannerH);
     }
@@ -710,8 +727,8 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     if (self.bounds.size.width < 20.0f || self.bounds.size.height < 20.0f) return;
     CGFloat availW = MAX(1.0f, self.bounds.size.width - _leftPad * 2.0f);
     CGFloat availH = MAX(1.0f, self.bounds.size.height - _topPad * 2.0f);
-    int cols = MAX(10, (int)floorf(availW / _cellW));
-    int rows = MAX(4, (int)floorf(availH / _cellH));
+    int cols = MAX(10, (int)CGFloor(availW / _cellW));
+    int rows = MAX(4, (int)CGFloor(availH / _cellH));
     int pxW = (int)(cols * _cellW);
     int pxH = (int)(rows * _cellH);
     [_session resizeCols:cols rows:rows pixelWidth:pxW pixelHeight:pxH];
@@ -986,8 +1003,8 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 }
 
 - (void)pointToCell:(CGPoint)pt outCol:(int *)outCol outRow:(int *)outRow {
-    int col = (int)floorf((pt.x - _leftPad) / _cellW);
-    int row = (int)floorf((pt.y - _topPad) / _cellH);
+    int col = (int)CGFloor((pt.x - _leftPad) / _cellW);
+    int row = (int)CGFloor((pt.y - _topPad) / _cellH);
     vt_term_lock(_session.vt);
     int cols = vt_term_cols(_session.vt);
     int rows = vt_term_rows(_session.vt);
@@ -1022,8 +1039,8 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
         BOOL inGrid = (pt.x >= _leftPad && pt.x < _leftPad + cols * _cellW &&
                        pt.y >= _topPad && pt.y < _topPad + rows * _cellH);
         if (inGrid) {
-            col = (int)floorf((pt.x - _leftPad) / _cellW);
-            row = (int)floorf((pt.y - _topPad) / _cellH);
+            col = (int)CGFloor((pt.x - _leftPad) / _cellW);
+            row = (int)CGFloor((pt.y - _topPad) / _cellH);
             const vt_cell_t *line = vt_term_row(_session.vt, row - off, NULL);
             if (line) {
                 linkId = line[col].link_id;
@@ -1093,8 +1110,8 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     } else if (gr.state == UIGestureRecognizerStateChanged) {
         CGFloat raw = _pinchStartFontSize * gr.scale;
         CGFloat clamped = MAX(7.0f, MIN(28.0f, raw));
-        CGFloat snapped = floorf(clamped * 2.0f + 0.5f) * 0.5f;
-        if (fabsf(snapped - s.fontSize) >= 0.5f) {
+        CGFloat snapped = CGFloor(clamped * 2.0f + 0.5f) * 0.5f;
+        if (CGFabs(snapped - s.fontSize) >= 0.5f) {
             s.fontSize = snapped;
             [self applySettings];
             [SkeuoHUD showInView:self text:[NSString stringWithFormat:@"%.1f pt", snapped] duration:0.65];
@@ -1146,7 +1163,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 - (void)handleTwoFingerPan:(UIPanGestureRecognizer *)gr {
     if (gr.state == UIGestureRecognizerStateEnded) {
         CGPoint vel = [gr velocityInView:self];
-        if (fabsf(vel.x) > 350.0f && fabsf(vel.x) > fabsf(vel.y) * 1.5f) {
+        if (CGFabs(vel.x) > 350.0f && CGFabs(vel.x) > CGFabs(vel.y) * 1.5f) {
             if (vel.x < 0) {
                 if ([self.delegate respondsToSelector:@selector(terminalViewRequestNextTab:)])
                     [self.delegate terminalViewRequestNextTab:self];
@@ -1157,7 +1174,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
         }
     } else if (gr.state == UIGestureRecognizerStateChanged) {
         CGPoint t = [gr translationInView:self];
-        if (fabsf(t.y) > fabsf(t.x)) {
+        if (CGFabs(t.y) > CGFabs(t.x)) {
             [gr setTranslation:CGPointZero inView:self];
             [self scrollByDeltaY:t.y];
         }
@@ -1679,7 +1696,7 @@ static BOOL ParseManTopic(NSString *raw, NSString **outSec, NSString **outName) 
 }
 
 - (void)drawFallbackGlyph:(uint32_t)cp
-                     comb:(const uint16_t[2])comb
+                     comb:(const uint32_t[2])comb
                      font:(CTFontRef)baseFont
                     color:(CGColorRef)color
                        at:(CGPoint)baselinePt
@@ -1694,7 +1711,14 @@ static BOOL ParseManTopic(NSString *raw, NSString **outSec, NSString **outName) 
         chars[len++] = (UniChar)(0xDC00 + (v & 0x3FF));
     }
     for (int k = 0; k < 2 && comb[k] != 0; k++) {
-        chars[len++] = (UniChar)comb[k];
+        uint32_t cc = comb[k];
+        if (cc <= 0xFFFF) {
+            chars[len++] = (UniChar)cc;
+        } else {
+            uint32_t v = cc - 0x10000;
+            chars[len++] = (UniChar)(0xD800 + (v >> 10));
+            chars[len++] = (UniChar)(0xDC00 + (v & 0x3FF));
+        }
     }
 
     CFStringRef str = CFStringCreateWithCharactersNoCopy(kCFAllocatorDefault, chars, len, kCFAllocatorNull);
@@ -1720,13 +1744,18 @@ static BOOL ParseManTopic(NSString *raw, NSString **outSec, NSString **outName) 
     CFRelease(str);
 }
 
-static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef color, CGFloat baselineY,
+static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef *color, CGFloat baselineY,
                                  const CGGlyph *glyphs, const CGPoint *positions, int *count) {
-    if (*count <= 0 || !font || !color) return;
-    CGContextSetFillColorWithColor(ctx, color);
-    /* CTFontDrawGlyphs multiplies positions by textMatrix (scale 1,-1), so pass baselineY via textPosition. */
-    CGContextSetTextPosition(ctx, 0.0f, baselineY);
-    CTFontDrawGlyphs(font, glyphs, positions, (size_t)*count, ctx);
+    if (*count > 0 && font && *color) {
+        CGContextSetFillColorWithColor(ctx, *color);
+        /* CTFontDrawGlyphs multiplies positions by textMatrix (scale 1,-1), so pass baselineY via textPosition. */
+        CGContextSetTextPosition(ctx, 0.0f, baselineY);
+        CTFontDrawGlyphs(font, glyphs, positions, (size_t)*count, ctx);
+    }
+    if (*color) {
+        CGColorRelease(*color);
+        *color = NULL;
+    }
     *count = 0;
 }
 
@@ -1761,8 +1790,9 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
     int curX = vt_term_cursor_x(vt);
     int curY = vt_term_cursor_y(vt);
     BOOL curVis = vt_term_cursor_visible(vt) && (sbOff == 0);
-    vt_cursor_style_t curStyle = (vt_cursor_style_t)s.cursorStyle;
-    if (curStyle == VT_CURSOR_BLOCK) curStyle = vt_term_cursor_style(vt);
+    vt_cursor_style_t curStyle = vt_term_has_cursor_style(vt)
+        ? vt_term_cursor_style(vt)
+        : (vt_cursor_style_t)s.cursorStyle;
     CGColorRef curCG = (_ctrlActive || _altActive) ? _modCursorCG : _cursorCG;
     CGColorRef curTextCG = theme.cursorText.CGColor;
     CGColorRef selCG = theme.selection.CGColor;
@@ -1773,8 +1803,8 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
     CGFloat ulOffset = MAX(1.0f, _descent * 0.45f);
     CGFloat rectMaxY = CGRectGetMaxY(rect);
 
-    int firstRow = MAX(0, (int)floorf((rect.origin.y - _topPad) / _cellH));
-    int lastRow = MIN(rows - 1, (int)floorf((rectMaxY - _topPad) / _cellH));
+    int firstRow = MAX(0, (int)CGFloor((rect.origin.y - _topPad) / _cellH));
+    int lastRow = MIN(rows - 1, (int)CGFloor((rectMaxY - _topPad) / _cellH));
     CGColorRef promptTickCG = (_leftPad >= 2.0f) ? [self dimColorFrom:_fgCG] : NULL;
 
     for (int r = firstRow; r <= lastRow; r++) {
@@ -1804,25 +1834,27 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
 
             if (!isDefaultBg) {
                 CGColorRef bgCG = [self cgColorForVTCode:bgCode isFg:inv];
-                if (runBg == bgCG && fabsf((runX + runW) - x) < 0.01f) {
+                if (runBg == bgCG && CGFabs((runX + runW) - x) < 0.01f) {
                     runW += cw;
                 } else {
                     if (runBg) {
                         CGContextSetFillColorWithColor(ctx, runBg);
                         CGContextFillRect(ctx, CGRectMake(runX, y, runW, _cellH));
+                        CGColorRelease(runBg);
                     }
-                    runBg = bgCG;
+                    runBg = CGColorRetain(bgCG);
                     runX = x;
                     runW = cw;
                 }
             } else if (runBg) {
                 CGContextSetFillColorWithColor(ctx, runBg);
                 CGContextFillRect(ctx, CGRectMake(runX, y, runW, _cellH));
+                CGColorRelease(runBg);
                 runBg = NULL;
             }
 
             if (_hasSelection && [self isSelectedRow:absRow col:c]) {
-                if (hasSelRun && fabsf((selX + selW) - x) < 0.01f) {
+                if (hasSelRun && CGFabs((selX + selW) - x) < 0.01f) {
                     selW += cw;
                 } else {
                     if (hasSelRun) {
@@ -1843,6 +1875,7 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
         if (runBg) {
             CGContextSetFillColorWithColor(ctx, runBg);
             CGContextFillRect(ctx, CGRectMake(runX, y, runW, _cellH));
+            CGColorRelease(runBg);
         }
         if (hasSelRun) {
             CGContextSetFillColorWithColor(ctx, selCG);
@@ -1913,7 +1946,7 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
 
             if (cp > ' ' && !(attrs & VT_ATTR_INVISIBLE) && !((attrs & VT_ATTR_BLINK) && !blinkOn)) {
                 if (cp >= 0x2500 && cp <= 0x259F) {
-                    FlushGlyphRun(ctx, runFont, runColor, baselineY, runGlyphs, runPos, &runLen);
+                    FlushGlyphRun(ctx, runFont, &runColor, baselineY, runGlyphs, runPos, &runLen);
                     CGRect cellRect = CGRectMake(x, y, _cellW * span, _cellH);
                     if (!DrawBoxOrBlockGlyph(ctx, cp, cellRect, fgCG, scale)) {
                         int slot = ((attrs & VT_ATTR_BOLD) ? 1 : 0) | ((attrs & VT_ATTR_ITALIC) ? 2 : 0);
@@ -1935,15 +1968,15 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
                     }
                     if (g != 0) {
                         if (runLen > 0 && (runFont != font || runColor != fgCG || runLen >= 256)) {
-                            FlushGlyphRun(ctx, runFont, runColor, baselineY, runGlyphs, runPos, &runLen);
+                            FlushGlyphRun(ctx, runFont, &runColor, baselineY, runGlyphs, runPos, &runLen);
                         }
                         runFont = font;
-                        runColor = fgCG;
+                        if (!runColor) runColor = CGColorRetain(fgCG);
                         runGlyphs[runLen] = g;
                         runPos[runLen] = CGPointMake(x, 0.0f);
                         runLen++;
                     } else {
-                        FlushGlyphRun(ctx, runFont, runColor, baselineY, runGlyphs, runPos, &runLen);
+                        FlushGlyphRun(ctx, runFont, &runColor, baselineY, runGlyphs, runPos, &runLen);
                         [self drawFallbackGlyph:cp comb:cell->comb font:font color:fgCG
                                              at:CGPointMake(x, baselineY) context:ctx];
                     }
@@ -1951,13 +1984,14 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
             }
 
             if ((attrs & (VT_ATTR_UNDERLINE_MASK | VT_ATTR_STRIKE)) || isLink) {
-                FlushGlyphRun(ctx, runFont, runColor, baselineY, runGlyphs, runPos, &runLen);
+                FlushGlyphRun(ctx, runFont, &runColor, baselineY, runGlyphs, runPos, &runLen);
+                CGColorRef fgRetained = CGColorRetain(fgCG);
                 CGFloat cw = _cellW * span;
                 BOOL drawCurl = (attrs & VT_ATTR_UNDERLINE_CURL) || (isLink && !(attrs & VT_ATTR_UNDERLINE_MASK));
                 if ((attrs & VT_ATTR_UNDERLINE_MASK) || drawCurl) {
                     CGColorRef ulCG = (cell->ul_color != VT_COLOR_DEFAULT)
                         ? [self cgColorForVTCode:cell->ul_color isFg:YES]
-                        : (drawCurl && isLink && !(attrs & VT_ATTR_UNDERLINE_MASK)) ? _linkCG : fgCG;
+                        : (drawCurl && isLink && !(attrs & VT_ATTR_UNDERLINE_MASK)) ? _linkCG : fgRetained;
                     CGContextSetFillColorWithColor(ctx, ulCG);
                     CGContextSetStrokeColorWithColor(ctx, ulCG);
                     CGFloat ulY = baselineY + ulOffset;
@@ -1996,13 +2030,14 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
                     }
                 }
                 if (attrs & VT_ATTR_STRIKE) {
-                    CGContextSetFillColorWithColor(ctx, fgCG);
+                    CGContextSetFillColorWithColor(ctx, fgRetained);
                     CGContextFillRect(ctx, CGRectMake(x, y + _cellH * 0.5f, cw, px));
                 }
+                CGColorRelease(fgRetained);
             }
             c += span;
         }
-        FlushGlyphRun(ctx, runFont, runColor, baselineY, runGlyphs, runPos, &runLen);
+        FlushGlyphRun(ctx, runFont, &runColor, baselineY, runGlyphs, runPos, &runLen);
     }
 
     CGContextRestoreGState(ctx);

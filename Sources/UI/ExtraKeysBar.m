@@ -1,7 +1,13 @@
+/*
+ * Copyright (C) 2026 Polina Sireneva <aalx2176@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Modified: 2026-12-27
+ */
+
 #import "ExtraKeysBar.h"
 #import "Settings.h"
+#import "SkeuoChrome.h"
 #import <QuartzCore/QuartzCore.h>
-#include <math.h>
 
 typedef NS_ENUM(NSInteger, EKType) {
     EKTypeKey,
@@ -458,7 +464,7 @@ static vt_key_t KeyFromName(NSString *name) {
     UIButton *nearest = nil;
     CGFloat bestDist = 1e9;
     for (UIButton *b in _buttons) {
-        CGFloat d = fabsf(point.x - CGRectGetMidX(b.frame));
+        CGFloat d = CGFabs(point.x - CGRectGetMidX(b.frame));
         if (d < bestDist) {
             bestDist = d;
             nearest = b;
@@ -483,7 +489,7 @@ static vt_key_t KeyFromName(NSString *name) {
     CGFloat innerGap = isPad ? 9.0f : 5.0f;
     CGFloat groupGap = isPad ? 19.0f : 10.0f;
     CGFloat keyH = isPad ? 42.0f : 36.0f;
-    CGFloat y = floorf((h - keyH + 2.0f) * 0.5f);
+    CGFloat y = CGFloor((h - keyH + 2.0f) * 0.5f);
 
     NSUInteger n = [_items count];
     CGFloat totalGaps = sidePad * 2.0f;
@@ -493,10 +499,12 @@ static vt_key_t KeyFromName(NSString *name) {
         totalGaps += (cur.group != prev.group) ? groupGap : innerGap;
     }
 
-    CGFloat keyW = MAX(24.0f, floorf((w - totalGaps) / (CGFloat)n));
-    CGFloat usedW = keyW * (CGFloat)n + totalGaps;
-    CGFloat extra = MAX(0.0f, w - usedW);
-    CGFloat x = sidePad + floorf(extra * 0.5f);
+    CGFloat totalWeight = 0.0f;
+    for (NSUInteger i = 0; i < n; i++) {
+        totalWeight += MAX(1.0f, ((EKItem *)_items[i]).width);
+    }
+    CGFloat availW = MAX(24.0f * (CGFloat)n, w - totalGaps);
+    CGFloat x = sidePad;
 
     for (NSUInteger i = 0; i < n; i++) {
         if (i > 0) {
@@ -504,9 +512,13 @@ static vt_key_t KeyFromName(NSString *name) {
             EKItem *cur  = _items[i];
             x += (cur.group != prev.group) ? groupGap : innerGap;
         }
+        EKItem *item = _items[i];
+        CGFloat bw = (i + 1 == n)
+            ? MAX(24.0f, w - sidePad - x)
+            : MAX(24.0f, CGFloor(availW * (MAX(1.0f, item.width) / totalWeight)));
         UIButton *btn = _buttons[i];
-        btn.frame = CGRectMake(x, y, keyW, keyH);
-        x += keyW;
+        btn.frame = CGRectMake(x, y, bw, keyH);
+        x += bw;
     }
 }
 
