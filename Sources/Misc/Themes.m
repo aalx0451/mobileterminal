@@ -49,7 +49,6 @@ static const uint32_t kStdAnsi[16] = {
     0x666666, 0xe50000, 0x00d900, 0xe5e500, 0x0000ff, 0xe500e5, 0x00e5e5, 0xe5e5e5
 };
 
-/* Decode macOS NSKeyedArchiver color plists directly (NSColor is absent on iOS 6). */
 static BOOL ParseNSColorArchive(id obj, uint32_t *outRGB) {
     if (![obj isKindOfClass:[NSData class]]) return NO;
     id plist = [NSPropertyListSerialization propertyListWithData:(NSData *)obj
@@ -136,7 +135,6 @@ static BOOL RGBIsDark(uint32_t rgb) {
         _cursorRGB = cursor;
         _cursorTextRGB = cursorText;
         _isDark = dark;
-        _isCustom = custom;
         _background = ColorFromHex(bg, 1.0f);
         _foreground = ColorFromHex(fg, 1.0f);
         _cursor = ColorFromHex(cursor, 1.0f);
@@ -382,10 +380,6 @@ static BOOL RGBIsDark(uint32_t rgb) {
     if (r) *r = (uint8_t)((rgb >> 16) & 0xFF);
     if (g) *g = (uint8_t)((rgb >> 8) & 0xFF);
     if (b) *b = (uint8_t)(rgb & 0xFF);
-}
-
-+ (UIColor *)colorFromRGB:(uint32_t)rgb {
-    return ColorFromHex(rgb, 1.0f);
 }
 
 @end

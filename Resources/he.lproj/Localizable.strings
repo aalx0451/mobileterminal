@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "בחר פלט";
 "THEME_IMPORTED_FMT" = "הערכה ״%@״ יובאה";
 "THEME_IMPORT_FAILED" = "ייבוא הערכה נכשל";
+
+"ROW_TAB_BAR_THEME" = "ערכת שורת הכרטיסיות";
+"TAB_THEME_ADAPTIVE" = "מותאמת";
+"TAB_THEME_DARK" = "כהה";
+"TAB_THEME_LIGHT" = "בהירה";
+"TAB_THEME_ADAPTIVE_DARK" = "מותאמת (כהה)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "מותאמת (בהירה)";

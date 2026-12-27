@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Markera utdata";
 "THEME_IMPORTED_FMT" = "Temat ”%@” importerades";
 "THEME_IMPORT_FAILED" = "Det gick inte att importera temat";
+
+"ROW_TAB_BAR_THEME" = "Flikradstema";
+"TAB_THEME_ADAPTIVE" = "Anpassningsbart";
+"TAB_THEME_DARK" = "Mörkt";
+"TAB_THEME_LIGHT" = "Ljust";
+"TAB_THEME_ADAPTIVE_DARK" = "Anpassningsbart (mörkt)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Anpassningsbart (ljust)";

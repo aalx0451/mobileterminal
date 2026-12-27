@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Chọn đầu ra";
 "THEME_IMPORTED_FMT" = "Đã nhập chủ đề “%@”";
 "THEME_IMPORT_FAILED" = "Không thể nhập chủ đề";
+
+"ROW_TAB_BAR_THEME" = "Chủ đề thanh thẻ";
+"TAB_THEME_ADAPTIVE" = "Tự thích ứng";
+"TAB_THEME_DARK" = "Tối";
+"TAB_THEME_LIGHT" = "Sáng";
+"TAB_THEME_ADAPTIVE_DARK" = "Tự thích ứng (Tối)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Tự thích ứng (Sáng)";

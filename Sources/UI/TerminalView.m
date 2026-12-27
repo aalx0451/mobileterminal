@@ -263,7 +263,7 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     BOOL _lastThemeDark;
     TerminalSelectionHandleView *_startHandle;
     TerminalSelectionHandleView *_endHandle;
-    int _activeDragHandle; /* 0=none, 1=start, 2=end */
+    int _activeDragHandle;
     CGPoint _lastDragPoint;
     NSTimer *_selScrollTimer;
 
@@ -282,7 +282,6 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     if (self) {
         self.opaque = YES;
         self.clearsContextBeforeDrawing = NO;
-        /* Avoid bitmap stretching during keyboard animations. */
         self.contentMode = UIViewContentModeTopLeft;
         self.clipsToBounds = YES;
         self.contentScaleFactor = [[UIScreen mainScreen] scale];
@@ -1776,6 +1775,7 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
 
     int firstRow = MAX(0, (int)floorf((rect.origin.y - _topPad) / _cellH));
     int lastRow = MIN(rows - 1, (int)floorf((rectMaxY - _topPad) / _cellH));
+    CGColorRef promptTickCG = (_leftPad >= 2.0f) ? [self dimColorFrom:_fgCG] : NULL;
 
     for (int r = firstRow; r <= lastRow; r++) {
         CGFloat y = _topPad + r * _cellH;
@@ -1783,8 +1783,8 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
         const vt_cell_t *line = vt_term_row(vt, absRow, NULL);
         if (!line) continue;
 
-        if (_leftPad >= 2.0f && (vt_term_row_mark(vt, absRow) & VT_MARK_PROMPT)) {
-            CGContextSetFillColorWithColor(ctx, [self dimColorFrom:_fgCG]);
+        if (promptTickCG && (vt_term_row_mark(vt, absRow) & VT_MARK_PROMPT)) {
+            CGContextSetFillColorWithColor(ctx, promptTickCG);
             CGContextFillRect(ctx, CGRectMake(0.0f, y + linePadTop + 2.0f, 2.0f, MAX(4.0f, _cellH - linePadTop - 4.0f)));
         }
 

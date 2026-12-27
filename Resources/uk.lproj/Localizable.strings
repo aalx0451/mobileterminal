@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Вибрати вивід";
 "THEME_IMPORTED_FMT" = "Тему «%@» імпортовано";
 "THEME_IMPORT_FAILED" = "Не вдалося імпортувати тему";
+
+"ROW_TAB_BAR_THEME" = "Тема панелі вкладок";
+"TAB_THEME_ADAPTIVE" = "Адаптивна";
+"TAB_THEME_DARK" = "Темна";
+"TAB_THEME_LIGHT" = "Світла";
+"TAB_THEME_ADAPTIVE_DARK" = "Адаптивна (темна)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Адаптивна (світла)";

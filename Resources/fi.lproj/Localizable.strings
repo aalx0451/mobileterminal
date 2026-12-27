@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Valitse tuloste";
 "THEME_IMPORTED_FMT" = "Teema ”%@” tuotiin";
 "THEME_IMPORT_FAILED" = "Teeman tuonti epäonnistui";
+
+"ROW_TAB_BAR_THEME" = "Välilehtipalkin teema";
+"TAB_THEME_ADAPTIVE" = "Mukautuva";
+"TAB_THEME_DARK" = "Tumma";
+"TAB_THEME_LIGHT" = "Vaalea";
+"TAB_THEME_ADAPTIVE_DARK" = "Mukautuva (tumma)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Mukautuva (vaalea)";

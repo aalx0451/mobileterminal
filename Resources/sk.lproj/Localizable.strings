@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Vybrať výstup";
 "THEME_IMPORTED_FMT" = "Motív „%@“ bol importovaný";
 "THEME_IMPORT_FAILED" = "Motív sa nepodarilo importovať";
+
+"ROW_TAB_BAR_THEME" = "Motív lišty tabov";
+"TAB_THEME_ADAPTIVE" = "Adaptívny";
+"TAB_THEME_DARK" = "Tmavý";
+"TAB_THEME_LIGHT" = "Svetlý";
+"TAB_THEME_ADAPTIVE_DARK" = "Adaptívny (tmavý)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Adaptívny (svetlý)";

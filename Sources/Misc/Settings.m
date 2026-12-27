@@ -5,11 +5,11 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-NSString *const kMobileTermBaseDir    = @"/var/mobileterm";
-NSString *const kMobileTermConfigPath = @"/var/mobileterm/config.json";
-NSString *const kMobileTermFontsDir   = @"/var/mobileterm/fonts";
-NSString *const kMobileTermKeysPath   = @"/var/mobileterm/keys.json";
-NSString *const kMobileTermSocketPath = @"/var/mobileterm/control.sock";
+static NSString *const kMobileTermBaseDir    = @"/var/mobileterm";
+static NSString *const kMobileTermConfigPath = @"/var/mobileterm/config.json";
+static NSString *const kMobileTermFontsDir   = @"/var/mobileterm/fonts";
+static NSString *const kMobileTermKeysPath   = @"/var/mobileterm/keys.json";
+static NSString *const kMobileTermSocketPath = @"/var/mobileterm/control.sock";
 
 NSString *const kAppSettingsDidReloadNotification = @"AppSettingsDidReloadNotification";
 
@@ -217,6 +217,7 @@ static NSArray *gCachedMonoFonts = nil;
     _bellMode = BellModeSound;
     _clipboardReadMode = ClipboardReadAsk;
     _exitAction = ExitActionLine;
+    _tabBarThemeMode = TabBarThemeAdaptive;
     _showTabBar = YES;
     _showExtraKeys = YES;
     _pinchToZoom = YES;
@@ -255,6 +256,8 @@ static NSArray *gCachedMonoFonts = nil;
                 _clipboardReadMode = (ClipboardReadMode)[v integerValue];
             if ((v = d[@"exitAction"]) && [v respondsToSelector:@selector(integerValue)])
                 _exitAction = (ExitAction)[v integerValue];
+            if ((v = d[@"tabBarThemeMode"]) && [v respondsToSelector:@selector(integerValue)])
+                _tabBarThemeMode = (TabBarThemeMode)[v integerValue];
             if ((v = d[@"showTabBar"]) && [v respondsToSelector:@selector(boolValue)])
                 _showTabBar = [v boolValue];
             if ((v = d[@"showExtraKeys"]) && [v respondsToSelector:@selector(boolValue)])
@@ -274,6 +277,7 @@ static NSArray *gCachedMonoFonts = nil;
     if (_bellMode < 0 || _bellMode > 3) _bellMode = BellModeSound;
     if (_clipboardReadMode < 0 || _clipboardReadMode > 2) _clipboardReadMode = ClipboardReadAsk;
     if (_exitAction < 0 || _exitAction > 3) _exitAction = ExitActionLine;
+    if (_tabBarThemeMode < 0 || _tabBarThemeMode > 4) _tabBarThemeMode = TabBarThemeAdaptive;
 
     NSInteger idx = [TerminalTheme indexOfThemeNamed:_themeName];
     if (idx < 0) {
@@ -340,6 +344,7 @@ static NSArray *gCachedMonoFonts = nil;
         @"bellMode": @((NSInteger)_bellMode),
         @"clipboardReadMode": @((NSInteger)_clipboardReadMode),
         @"exitAction": @((NSInteger)_exitAction),
+        @"tabBarThemeMode": @((NSInteger)_tabBarThemeMode),
         @"showTabBar": @(_showTabBar),
         @"showExtraKeys": @(_showExtraKeys),
         @"pinchToZoom": @(_pinchToZoom),

@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Seleccionar salida";
 "THEME_IMPORTED_FMT" = "Tema “%@” importado";
 "THEME_IMPORT_FAILED" = "No se pudo importar el tema";
+
+"ROW_TAB_BAR_THEME" = "Tema de barra de pestañas";
+"TAB_THEME_ADAPTIVE" = "Adaptativo";
+"TAB_THEME_DARK" = "Oscuro";
+"TAB_THEME_LIGHT" = "Claro";
+"TAB_THEME_ADAPTIVE_DARK" = "Adaptativo (oscuro)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Adaptativo (claro)";

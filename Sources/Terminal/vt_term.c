@@ -1026,10 +1026,10 @@ static void handle_csi(vt_term_t *t, unsigned char final) {
                 clear_line_range(&t->active[t->cur_y], 0, t->cur_x + 1, t->cols,
                                  VT_COLOR_DEFAULT, t->cur_bg, false);
             } else if (mode == 2) {
-                /* Save visible lines into scrollback on primary screen (clear -x / Ctrl-L) */
                 push_screen_to_scrollback(t);
                 for (int r = 0; r < t->rows; r++) {
                     t->active[r].wrapped = false;
+                    t->active[r].mark = 0;
                     clear_line_range(&t->active[r], 0, t->cols, t->cols,
                                      VT_COLOR_DEFAULT, t->cur_bg, false);
                 }
@@ -1409,19 +1409,6 @@ static void handle_osc(vt_term_t *t) {
             } else if (kind == 'D' || kind == 'd') {
                 if (t->cur_y >= 0 && t->cur_y < t->rows) {
                     t->active[t->cur_y].mark |= VT_MARK_DONE;
-                }
-                bool has_code = false;
-                int code = 0;
-                if (arg[1] == ';' && arg[2] != '\0') {
-                    char *end = NULL;
-                    long v = strtol(arg + 2, &end, 10);
-                    if (end != arg + 2) {
-                        has_code = true;
-                        code = (int)v;
-                    }
-                }
-                if (t->cb.command_finished) {
-                    t->cb.command_finished(t->cb.ctx, code, has_code);
                 }
             }
             break;
@@ -2012,7 +1999,6 @@ static vt_line_t *resize_buffer(vt_line_t *old_lines, int old_rows, int old_cols
     int sb_delta = 0;
 
     if (old_rows < new_rows && sb_term && sb_term->sb_lines && sb_term->sb_count > 0) {
-        /* Growing primary screen: pull newest lines back from scrollback (Terminal.app behavior) */
         int grow = new_rows - old_rows;
         int pull = sb_term->sb_count < grow ? sb_term->sb_count : grow;
         int first_slot = (sb_term->sb_head - pull + sb_term->sb_max) % sb_term->sb_max;
@@ -2046,7 +2032,6 @@ static vt_line_t *resize_buffer(vt_line_t *old_lines, int old_rows, int old_cols
     } else {
         int start_old = 0;
         if (old_rows > new_rows) {
-            /* Consume trailing empty lines below cursor first before pushing top lines to scrollback */
             int drop = old_rows - new_rows;
             int last_used = cur_y ? *cur_y : (old_rows - 1);
             for (int r = old_rows - 1; r > last_used; r--) {
@@ -2218,7 +2203,6 @@ static void reflow_primary_buffer(vt_term_t *t, int new_cols, int new_rows) {
     }
     free(logical);
 
-    /* Drop trailing empty lines below cursor before keeping the last new_rows lines. */
     int keep_end = out_count;
     int min_end = found_cur ? (new_cur_y + 1) : 1;
     while (keep_end > new_rows && keep_end > min_end && line_is_empty(&out[keep_end - 1], new_cols)) {
@@ -2426,61 +2410,27 @@ void vt_term_clear_scrollback(vt_term_t *t) {
     t->any_dirty = true;
 }
 
-const vt_cell_t *vt_term_row(const vt_term_t *t, int row, bool *out_wrapped) {
-    if (row >= 0 && row < t->rows) {
-        if (out_wrapped) *out_wrapped = t->active[row].wrapped;
-        return t->active[row].cells;
-    }
-    if (row < 0 && !t->on_alt && t->sb_lines && t->sb_max > 0) {
-        int idx = t->sb_count + row; /* 0 = oldest, sb_count-1 = newest */
-        if (idx >= 0 && idx < t->sb_count) {
-            int slot = (t->sb_head - t->sb_count + idx + t->sb_max) % t->sb_max;
-            if (out_wrapped) *out_wrapped = t->sb_lines[slot].wrapped;
-            return t->sb_lines[slot].cells;
-        }
-    }
-    if (out_wrapped) *out_wrapped = false;
-    return NULL;
-}
-
-uint8_t vt_term_row_mark(const vt_term_t *t, int row) {
-    if (row >= 0 && row < t->rows) return t->active[row].mark;
+static const vt_line_t *line_at(const vt_term_t *t, int row) {
+    if (row >= 0 && row < t->rows) return &t->active[row];
     if (row < 0 && !t->on_alt && t->sb_lines && t->sb_max > 0) {
         int idx = t->sb_count + row;
         if (idx >= 0 && idx < t->sb_count) {
             int slot = (t->sb_head - t->sb_count + idx + t->sb_max) % t->sb_max;
-            return t->sb_lines[slot].mark;
+            return &t->sb_lines[slot];
         }
     }
-    return 0;
+    return NULL;
 }
 
-int vt_term_prev_prompt_offset(const vt_term_t *t, int cur_offset) {
-    if (t->on_alt || t->sb_count <= 0) return -1;
-    int top = -cur_offset;
-    for (int r = top - 1; r >= -t->sb_count; r--) {
-        if (vt_term_row_mark(t, r) & VT_MARK_PROMPT) {
-            int off = -r;
-            if (off < 0) off = 0;
-            if (off > t->sb_count) off = t->sb_count;
-            return off;
-        }
-    }
-    return -1;
+const vt_cell_t *vt_term_row(const vt_term_t *t, int row, bool *out_wrapped) {
+    const vt_line_t *ln = line_at(t, row);
+    if (out_wrapped) *out_wrapped = ln ? ln->wrapped : false;
+    return ln ? ln->cells : NULL;
 }
 
-int vt_term_next_prompt_offset(const vt_term_t *t, int cur_offset) {
-    if (t->on_alt) return -1;
-    int top = -cur_offset;
-    for (int r = top + 1; r < t->rows; r++) {
-        if (vt_term_row_mark(t, r) & VT_MARK_PROMPT) {
-            int off = -r;
-            if (off < 0) off = 0;
-            if (off > t->sb_count) off = t->sb_count;
-            return off;
-        }
-    }
-    return (cur_offset > 0) ? 0 : -1;
+uint8_t vt_term_row_mark(const vt_term_t *t, int row) {
+    const vt_line_t *ln = line_at(t, row);
+    return ln ? ln->mark : 0;
 }
 
 bool vt_term_command_output_range(const vt_term_t *t, int row, int *out_start_row, int *out_end_row) {

@@ -195,7 +195,6 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"theme"];
     TerminalTheme *t = [TerminalTheme themeAtIndex:ip.row];
     cell.textLabel.text = t.name;
-    /* Keep accessoryType None so UIKit never hides the color swatch when selected */
     cell.accessoryType = UITableViewCellAccessoryNone;
 
     BOOL selected = (ip.row == self.selectedIndex);
@@ -248,6 +247,51 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
     NSNumberFormatter *_numFmt;
     BOOL _dirty;
 }
+@end
+
+static NSString *TabBarThemeTitle(TabBarThemeMode mode) {
+    switch (mode) {
+        case TabBarThemeDark:          return L(@"TAB_THEME_DARK");
+        case TabBarThemeLight:         return L(@"TAB_THEME_LIGHT");
+        case TabBarThemeAdaptiveDark:  return L(@"TAB_THEME_ADAPTIVE_DARK");
+        case TabBarThemeAdaptiveLight: return L(@"TAB_THEME_ADAPTIVE_LIGHT");
+        default:                       return L(@"TAB_THEME_ADAPTIVE");
+    }
+}
+
+@interface TabBarThemePickerController : UITableViewController
+@property (nonatomic, assign) TabBarThemeMode selectedMode;
+@property (nonatomic, copy) void (^onPick)(TabBarThemeMode mode);
+@end
+
+@implementation TabBarThemePickerController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = L(@"ROW_TAB_BAR_THEME");
+    self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
+}
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section {
+    return 5;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"tabtheme"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"tabtheme"];
+    TabBarThemeMode mode = (TabBarThemeMode)ip.row;
+    cell.textLabel.text = TabBarThemeTitle(mode);
+    cell.accessoryType = (mode == self.selectedMode) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    self.selectedMode = (TabBarThemeMode)ip.row;
+    [tv reloadData];
+    if (self.onPick) self.onPick(self.selectedMode);
+}
+
 @end
 
 @implementation SettingsViewController
@@ -309,7 +353,7 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case 0: return 4;
+        case 0: return 5;
         case 1: return 9;
         case 2: return 2;
         case 3: return 1;
@@ -531,10 +575,14 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
             return [self reusableStepperCellForTableView:tv
                                                    title:[NSString stringWithFormat:@"%@: %.1f pt", L(@"ROW_FONT_SIZE"), s.fontSize]
                                                      min:7.0 max:28.0 step:0.5 value:s.fontSize tag:1];
-        } else {
+        } else if (ip.row == 3) {
             return [self reusableStepperCellForTableView:tv
                                                    title:[NSString stringWithFormat:@"%@: %.0f px", L(@"ROW_LINE_SPACING"), s.lineSpacing]
                                                      min:0.0 max:8.0 step:1.0 value:s.lineSpacing tag:2];
+        } else {
+            return [self reusableValueCellForTableView:tv
+                                                 title:L(@"ROW_TAB_BAR_THEME")
+                                                detail:TabBarThemeTitle(s.tabBarThemeMode)];
         }
     } else if (ip.section == 1) {
         if (ip.row == 0) {
@@ -728,6 +776,15 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
             [weakSelf.tableView reloadData];
         };
         [self.navigationController pushViewController:fp animated:YES];
+    } else if (ip.section == 0 && ip.row == 4) {
+        TabBarThemePickerController *ttp = [[TabBarThemePickerController alloc] initWithStyle:UITableViewStyleGrouped];
+        ttp.selectedMode = s.tabBarThemeMode;
+        ttp.onPick = ^(TabBarThemeMode mode) {
+            s.tabBarThemeMode = mode;
+            [weakSelf markChanged];
+            [weakSelf.tableView reloadData];
+        };
+        [self.navigationController pushViewController:ttp animated:YES];
     } else if (ip.section == 2 && ip.row == 0) {
         UIActionSheet *as = [[UIActionSheet alloc] initWithTitle:L(@"SHEET_USER_TITLE")
                                                         delegate:self

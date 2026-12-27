@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "选择输出";
 "THEME_IMPORTED_FMT" = "已导入主题“%@”";
 "THEME_IMPORT_FAILED" = "无法导入主题";
+
+"ROW_TAB_BAR_THEME" = "标签栏主题";
+"TAB_THEME_ADAPTIVE" = "自适应";
+"TAB_THEME_DARK" = "深色";
+"TAB_THEME_LIGHT" = "浅色";
+"TAB_THEME_ADAPTIVE_DARK" = "自适应（深色）";
+"TAB_THEME_ADAPTIVE_LIGHT" = "自适应（浅色）";

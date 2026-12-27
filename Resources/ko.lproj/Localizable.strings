@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "출력 선택";
 "THEME_IMPORTED_FMT" = "‘%@’ 테마를 가져왔습니다";
 "THEME_IMPORT_FAILED" = "테마를 가져오지 못했습니다";
+
+"ROW_TAB_BAR_THEME" = "탭 막대 테마";
+"TAB_THEME_ADAPTIVE" = "자동";
+"TAB_THEME_DARK" = "어둡게";
+"TAB_THEME_LIGHT" = "밝게";
+"TAB_THEME_ADAPTIVE_DARK" = "자동(어둡게)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "자동(밝게)";

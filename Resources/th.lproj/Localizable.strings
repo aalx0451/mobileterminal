@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "เลือกเอาต์พุต";
 "THEME_IMPORTED_FMT" = "นำเข้าธีม “%@” แล้ว";
 "THEME_IMPORT_FAILED" = "นำเข้าธีมไม่สำเร็จ";
+
+"ROW_TAB_BAR_THEME" = "ธีมแถบแท็บ";
+"TAB_THEME_ADAPTIVE" = "ปรับตามธีม";
+"TAB_THEME_DARK" = "มืด";
+"TAB_THEME_LIGHT" = "สว่าง";
+"TAB_THEME_ADAPTIVE_DARK" = "ปรับตามธีม (มืด)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "ปรับตามธีม (สว่าง)";

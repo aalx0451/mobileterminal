@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Επιλογή εξόδου";
 "THEME_IMPORTED_FMT" = "Το θέμα «%@» εισήχθη";
 "THEME_IMPORT_FAILED" = "Αποτυχία εισαγωγής θέματος";
+
+"ROW_TAB_BAR_THEME" = "Θέμα γραμμής καρτελών";
+"TAB_THEME_ADAPTIVE" = "Προσαρμοστικό";
+"TAB_THEME_DARK" = "Σκούρο";
+"TAB_THEME_LIGHT" = "Ανοιχτό";
+"TAB_THEME_ADAPTIVE_DARK" = "Προσαρμοστικό (σκούρο)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Προσαρμοστικό (ανοιχτό)";

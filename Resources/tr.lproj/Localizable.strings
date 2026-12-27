@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Çıktıyı Seç";
 "THEME_IMPORTED_FMT" = "“%@” teması içe aktarıldı";
 "THEME_IMPORT_FAILED" = "Tema içe aktarılamadı";
+
+"ROW_TAB_BAR_THEME" = "Sekme Çubuğu Teması";
+"TAB_THEME_ADAPTIVE" = "Uyarlanabilir";
+"TAB_THEME_DARK" = "Koyu";
+"TAB_THEME_LIGHT" = "Açık";
+"TAB_THEME_ADAPTIVE_DARK" = "Uyarlanabilir (Koyu)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Uyarlanabilir (Açık)";

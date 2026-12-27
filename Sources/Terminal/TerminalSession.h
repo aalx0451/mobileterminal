@@ -12,7 +12,6 @@
 - (void)terminalSessionBell:(TerminalSession *)session;
 - (void)terminalSessionDidExit:(TerminalSession *)session status:(int)status;
 - (void)terminalSessionProgressChanged:(TerminalSession *)session state:(int)state progress:(int)progress;
-- (void)terminalSessionCommandFinished:(TerminalSession *)session exitCode:(int)code hasCode:(BOOL)hasCode;
 - (void)terminalSession:(TerminalSession *)session
 requestClipboardReadForSelection:(char)selection
                decision:(void (^)(BOOL allow))decision;

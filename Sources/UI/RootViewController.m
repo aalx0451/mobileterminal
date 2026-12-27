@@ -223,6 +223,13 @@ static const NSInteger kTabProgressTag = 9103;
     [_terminalView setNeedsDisplay];
 }
 
+- (BOOL)tabBarIsDark {
+    TabBarThemeMode mode = [AppSettings sharedSettings].tabBarThemeMode;
+    if (mode == TabBarThemeDark || mode == TabBarThemeAdaptiveDark) return YES;
+    if (mode == TabBarThemeLight || mode == TabBarThemeAdaptiveLight) return NO;
+    return [TerminalTheme themeAtIndex:[AppSettings sharedSettings].themeIndex].isDark;
+}
+
 - (void)rebuildTabButtons {
     if (_draggingTabView) return;
     _dropAnimating = NO;
@@ -232,11 +239,29 @@ static const NSInteger kTabProgressTag = 9103;
         [v removeFromSuperview];
     }
     [_tabViews removeAllObjects];
-    TerminalTheme *theme = [TerminalTheme themeAtIndex:[AppSettings sharedSettings].themeIndex];
-    BOOL isDark = theme.isDark;
+    AppSettings *s = [AppSettings sharedSettings];
+    TabBarThemeMode mode = s.tabBarThemeMode;
+    TerminalTheme *theme = [TerminalTheme themeAtIndex:s.themeIndex];
+    BOOL isDark = [self tabBarIsDark];
     CGFloat px = 1.0f / [UIScreen mainScreen].scale;
 
-    UIColor *activeFg = theme.foreground;
+    UIColor *activeBg;
+    UIColor *activeFg;
+    BOOL activeIsDark;
+    if (mode == TabBarThemeDark) {
+        activeBg = [UIColor colorWithRed:0.14f green:0.14f blue:0.15f alpha:1.0f];
+        activeFg = [UIColor colorWithWhite:0.95f alpha:1.0f];
+        activeIsDark = YES;
+    } else if (mode == TabBarThemeLight) {
+        activeBg = [UIColor colorWithRed:0.95f green:0.95f blue:0.96f alpha:1.0f];
+        activeFg = [UIColor colorWithWhite:0.10f alpha:1.0f];
+        activeIsDark = NO;
+    } else {
+        activeBg = theme.background;
+        activeFg = theme.foreground;
+        activeIsDark = theme.isDark;
+    }
+    UIColor *activeShadow = activeIsDark ? [UIColor colorWithWhite:0.0f alpha:0.65f] : [UIColor colorWithWhite:1.0f alpha:0.75f];
     UIColor *inactiveFg = isDark ? [UIColor colorWithWhite:0.72f alpha:1.0f] : [UIColor colorWithWhite:0.30f alpha:1.0f];
     UIColor *embossShadow = isDark ? [UIColor colorWithWhite:0.0f alpha:0.65f] : [UIColor colorWithWhite:1.0f alpha:0.75f];
     UIColor *dividerCol = isDark ? [UIColor colorWithWhite:0.08f alpha:0.85f] : [UIColor colorWithWhite:0.58f alpha:0.85f];
@@ -255,7 +280,7 @@ static const NSInteger kTabProgressTag = 9103;
         UIView *tab = [[UIView alloc] initWithFrame:CGRectMake(x, 0.0f, tabW, kTabBarHeight)];
 
         if (active) {
-            tab.backgroundColor = theme.background;
+            tab.backgroundColor = activeBg;
             UIView *topEdge = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, tabW, px)];
             topEdge.backgroundColor = highlightCol;
             [tab addSubview:topEdge];
@@ -305,12 +330,12 @@ static const NSInteger kTabProgressTag = 9103;
         btn.tag = sess.tabId;
         btn.titleLabel.font = active ? [UIFont boldSystemFontOfSize:11.5f] : [UIFont systemFontOfSize:11.5f];
         btn.titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        btn.titleLabel.shadowOffset = isDark ? CGSizeMake(0.0f, -1.0f) : CGSizeMake(0.0f, 1.0f);
+        btn.titleLabel.shadowOffset = (active ? activeIsDark : isDark) ? CGSizeMake(0.0f, -1.0f) : CGSizeMake(0.0f, 1.0f);
         btn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
         NSString *t = [sess.displayTitle length] ? sess.displayTitle : [NSString stringWithFormat:NSLocalizedString(@"SHELL_FALLBACK_FMT", nil), sess.tabId];
         [btn setTitle:t forState:UIControlStateNormal];
         [btn setTitleColor:active ? activeFg : inactiveFg forState:UIControlStateNormal];
-        [btn setTitleShadowColor:embossShadow forState:UIControlStateNormal];
+        [btn setTitleShadowColor:active ? activeShadow : embossShadow forState:UIControlStateNormal];
         [btn addTarget:self action:@selector(tabTapped:) forControlEvents:UIControlEventTouchUpInside];
         [tab addSubview:btn];
 
@@ -414,8 +439,7 @@ static const NSInteger kTabProgressTag = 9103;
 }
 
 - (void)applyLiftedAppearanceToTab:(UIView *)tab active:(BOOL)active {
-    TerminalTheme *theme = [TerminalTheme themeAtIndex:[AppSettings sharedSettings].themeIndex];
-    BOOL isDark = theme.isDark;
+    BOOL isDark = [self tabBarIsDark];
     CGFloat px = 1.0f / [UIScreen mainScreen].scale;
     UIColor *dividerCol = isDark ? [UIColor colorWithWhite:0.08f alpha:0.90f] : [UIColor colorWithWhite:0.52f alpha:0.90f];
     UIColor *highlightCol = [UIColor colorWithWhite:1.0f alpha:isDark ? 0.18f : 0.78f];
@@ -928,7 +952,7 @@ static const NSInteger kTabProgressTag = 9103;
 
 - (void)applyChromeAndThemeOnly {
     TerminalTheme *theme = [TerminalTheme themeAtIndex:[AppSettings sharedSettings].themeIndex];
-    BOOL isDark = theme.isDark;
+    BOOL isDark = [self tabBarIsDark];
     self.view.backgroundColor = theme.background;
     _tabBar.isDark = isDark;
     [_tabBar setNeedsDisplay];
@@ -1029,7 +1053,6 @@ static const NSInteger kTabProgressTag = 9103;
         if (themeCanonical) s.themeName = themeCanonical;
         _terminalView.session = s;
         [self layoutContent];
-        [self rebuildTabButtons];
         return @{ @"ok": @YES, @"id": @(s.tabId) };
     }
 
@@ -1238,12 +1261,6 @@ static const NSInteger kTabProgressTag = 9103;
     if (idx == NSNotFound || idx >= [_tabViews count]) return;
     UIView *tv = [_tabViews objectAtIndex:idx];
     [self updateProgressBarOnTabView:tv forSession:session];
-}
-
-- (void)terminalSessionCommandFinished:(TerminalSession *)session exitCode:(int)code hasCode:(BOOL)hasCode {
-    if (session != _terminalView.session && hasCode && code != 0) {
-        [self rebuildTabButtons];
-    }
 }
 
 - (void)drainPendingClipDecisions:(BOOL)allow {

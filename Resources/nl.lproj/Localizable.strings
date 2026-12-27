@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Selecteer uitvoer";
 "THEME_IMPORTED_FMT" = "Thema ‘%@’ geïmporteerd";
 "THEME_IMPORT_FAILED" = "Kan thema niet importeren";
+
+"ROW_TAB_BAR_THEME" = "Tabbladbalk-thema";
+"TAB_THEME_ADAPTIVE" = "Adaptief";
+"TAB_THEME_DARK" = "Donker";
+"TAB_THEME_LIGHT" = "Licht";
+"TAB_THEME_ADAPTIVE_DARK" = "Adaptief (donker)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Adaptief (licht)";

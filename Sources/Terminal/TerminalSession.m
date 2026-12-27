@@ -67,7 +67,6 @@
 - (void)handlePaletteChanged:(int)index rgb:(uint32_t)rgb reset:(BOOL)reset;
 - (void)handleDefaultColorChanged:(int)which rgb:(uint32_t)rgb reset:(BOOL)reset;
 - (BOOL)handleQueryColor:(int)which index:(int)index r:(uint8_t *)r g:(uint8_t *)g b:(uint8_t *)b;
-- (void)handleCommandFinished:(int)code hasCode:(BOOL)hasCode;
 - (void)handleProgressChanged:(int)state progress:(int)progress;
 @end
 
@@ -97,9 +96,6 @@ static void cb_default_color_changed(void *ctx, int which, uint32_t rgb, bool re
 }
 static bool cb_query_color(void *ctx, int which, int index, uint8_t *r, uint8_t *g, uint8_t *b) {
     return [(__bridge TerminalSession *)ctx handleQueryColor:which index:index r:r g:g b:b];
-}
-static void cb_command_finished(void *ctx, int exit_code, bool has_code) {
-    [(__bridge TerminalSession *)ctx handleCommandFinished:exit_code hasCode:(BOOL)has_code];
 }
 static void cb_progress_changed(void *ctx, int state, int progress) {
     [(__bridge TerminalSession *)ctx handleProgressChanged:state progress:progress];
@@ -210,7 +206,6 @@ static void close_inherited_fds(void) {
     }
 }
 
-/* Resolved before forkpty so the child stays async-signal-safe. */
 typedef struct {
     BOOL userExists;
     BOOL hasDirectArgv;
@@ -366,6 +361,22 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
             continue;
         }
 
+        if (b >= 0x20 && b < 0x7F) {
+            size_t runEnd = i + 1;
+            while (runEnd < total && buf[runEnd] >= 0x20 && buf[runEnd] < 0x7F) {
+                runEnd++;
+            }
+            if ((runEnd < total && buf[runEnd] == 0x08) || (!flushAll && runEnd == total)) {
+                runEnd--;
+            }
+            if (runEnd > i) {
+                os_set_attr(f, vt, 0);
+                vt_term_feed(vt, (const char *)&buf[i], runEnd - i);
+                i = runEnd;
+                continue;
+            }
+        }
+
         size_t len1 = os_utf8_len(b);
         if (i + len1 > total) break;
         if (!flushAll && i + len1 == total) break;
@@ -498,7 +509,6 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
         cb.palette_changed = cb_palette_changed;
         cb.default_color_changed = cb_default_color_changed;
         cb.query_color = cb_query_color;
-        cb.command_finished = cb_command_finished;
         cb.progress_changed = cb_progress_changed;
 
         _vt = vt_term_new(_cols, _rows, scrollbackMax, &cb);
@@ -1138,15 +1148,6 @@ static size_t b64_encode(const uint8_t *src, size_t len, char *dst) {
     } else return NO;
     [TerminalTheme rgbFromColorCode:rgb r:r g:g b:b];
     return YES;
-}
-
-- (void)handleCommandFinished:(int)code hasCode:(BOOL)hasCode {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (self->_closed) return;
-        if ([self.delegate respondsToSelector:@selector(terminalSessionCommandFinished:exitCode:hasCode:)]) {
-            [self.delegate terminalSessionCommandFinished:self exitCode:code hasCode:hasCode];
-        }
-    });
 }
 
 - (void)handleProgressChanged:(int)state progress:(int)progress {

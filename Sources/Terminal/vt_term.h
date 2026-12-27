@@ -41,10 +41,10 @@ extern "C" {
 #define VT_ATTR_UNDERLINE_DOT  (1u << 13)
 #define VT_ATTR_UNDERLINE_DASH (1u << 14)
 
-#define VT_MARK_PROMPT (1u << 0) /* OSC 133;A */
-#define VT_MARK_CMD    (1u << 1) /* OSC 133;B */
-#define VT_MARK_OUTPUT (1u << 2) /* OSC 133;C */
-#define VT_MARK_DONE   (1u << 3) /* OSC 133;D */
+#define VT_MARK_PROMPT (1u << 0)
+#define VT_MARK_CMD    (1u << 1)
+#define VT_MARK_OUTPUT (1u << 2)
+#define VT_MARK_DONE   (1u << 3)
 
 #define VT_ATTR_UNDERLINE_MASK \
     (VT_ATTR_UNDERLINE | VT_ATTR_UNDERLINE_DBL | VT_ATTR_UNDERLINE_CURL | \
@@ -130,7 +130,6 @@ typedef struct {
     void (*default_color_changed)(void *ctx, int which, uint32_t rgb, bool reset);
     /* which: 4=palette(index), 10=fg, 11=bg, 12=cursor */
     bool (*query_color)(void *ctx, int which, int index, uint8_t *r, uint8_t *g, uint8_t *b);
-    void (*command_finished)(void *ctx, int exit_code, bool has_code);
     /* state: 0=hidden, 1=normal, 2=error, 3=indeterminate, 4=paused */
     void (*progress_changed)(void *ctx, int state, int progress);
     void *ctx;
@@ -160,8 +159,6 @@ void vt_term_clear_scrollback(vt_term_t *t);
 /* row < 0 addresses scrollback (-scrollback_count..-1); row >= 0 addresses active screen */
 const vt_cell_t *vt_term_row(const vt_term_t *t, int row, bool *out_wrapped);
 uint8_t vt_term_row_mark(const vt_term_t *t, int row);
-int vt_term_prev_prompt_offset(const vt_term_t *t, int cur_offset);
-int vt_term_next_prompt_offset(const vt_term_t *t, int cur_offset);
 bool vt_term_command_output_range(const vt_term_t *t, int row, int *out_start_row, int *out_end_row);
 
 bool vt_term_all_dirty(const vt_term_t *t);

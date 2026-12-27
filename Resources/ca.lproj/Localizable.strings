@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Selecciona la sortida";
 "THEME_IMPORTED_FMT" = "S’ha importat el tema «%@»";
 "THEME_IMPORT_FAILED" = "No s’ha pogut importar el tema";
+
+"ROW_TAB_BAR_THEME" = "Tema de la barra de pestanyes";
+"TAB_THEME_ADAPTIVE" = "Adaptable";
+"TAB_THEME_DARK" = "Fosc";
+"TAB_THEME_LIGHT" = "Clar";
+"TAB_THEME_ADAPTIVE_DARK" = "Adaptable (fosc)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Adaptable (clar)";

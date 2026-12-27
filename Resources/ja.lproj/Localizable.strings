@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "出力を選択";
 "THEME_IMPORTED_FMT" = "テーマ“%@”を読み込みました";
 "THEME_IMPORT_FAILED" = "テーマを読み込めませんでした";
+
+"ROW_TAB_BAR_THEME" = "タブバーのテーマ";
+"TAB_THEME_ADAPTIVE" = "自動";
+"TAB_THEME_DARK" = "ダーク";
+"TAB_THEME_LIGHT" = "ライト";
+"TAB_THEME_ADAPTIVE_DARK" = "自動（ダーク）";
+"TAB_THEME_ADAPTIVE_LIGHT" = "自動（ライト）";

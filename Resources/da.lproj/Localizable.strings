@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Vælg output";
 "THEME_IMPORTED_FMT" = "Temaet “%@” blev importeret";
 "THEME_IMPORT_FAILED" = "Kunne ikke importere tema";
+
+"ROW_TAB_BAR_THEME" = "Tema til fanelinje";
+"TAB_THEME_ADAPTIVE" = "Tilpasset";
+"TAB_THEME_DARK" = "Mørkt";
+"TAB_THEME_LIGHT" = "Lyst";
+"TAB_THEME_ADAPTIVE_DARK" = "Tilpasset (mørkt)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Tilpasset (lyst)";

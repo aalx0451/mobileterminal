@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Ausgabe auswählen";
 "THEME_IMPORTED_FMT" = "Thema „%@“ importiert";
 "THEME_IMPORT_FAILED" = "Thema konnte nicht importiert werden";
+
+"ROW_TAB_BAR_THEME" = "Tableisten-Design";
+"TAB_THEME_ADAPTIVE" = "Adaptiv";
+"TAB_THEME_DARK" = "Dunkel";
+"TAB_THEME_LIGHT" = "Hell";
+"TAB_THEME_ADAPTIVE_DARK" = "Adaptiv (Dunkel)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Adaptiv (Hell)";

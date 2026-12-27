@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Zaznacz wynik";
 "THEME_IMPORTED_FMT" = "Zaimportowano motyw „%@”";
 "THEME_IMPORT_FAILED" = "Nie udało się zaimportować motywu";
+
+"ROW_TAB_BAR_THEME" = "Motyw paska kart";
+"TAB_THEME_ADAPTIVE" = "Adaptacyjny";
+"TAB_THEME_DARK" = "Ciemny";
+"TAB_THEME_LIGHT" = "Jasny";
+"TAB_THEME_ADAPTIVE_DARK" = "Adaptacyjny (ciemny)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Adaptacyjny (jasny)";

@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Odaberi ispis";
 "THEME_IMPORTED_FMT" = "Tema „%@” je uvezena";
 "THEME_IMPORT_FAILED" = "Uvoz teme nije uspio";
+
+"ROW_TAB_BAR_THEME" = "Tema trake kartica";
+"TAB_THEME_ADAPTIVE" = "Prilagodljiva";
+"TAB_THEME_DARK" = "Tamna";
+"TAB_THEME_LIGHT" = "Svijetla";
+"TAB_THEME_ADAPTIVE_DARK" = "Prilagodljiva (tamna)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Prilagodljiva (svijetla)";

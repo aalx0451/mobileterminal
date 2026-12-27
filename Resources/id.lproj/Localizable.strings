@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Pilih Output";
 "THEME_IMPORTED_FMT" = "Tema “%@” diimpor";
 "THEME_IMPORT_FAILED" = "Gagal mengimpor tema";
+
+"ROW_TAB_BAR_THEME" = "Tema Bilah Tab";
+"TAB_THEME_ADAPTIVE" = "Adaptif";
+"TAB_THEME_DARK" = "Gelap";
+"TAB_THEME_LIGHT" = "Terang";
+"TAB_THEME_ADAPTIVE_DARK" = "Adaptif (Gelap)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Adaptif (Terang)";

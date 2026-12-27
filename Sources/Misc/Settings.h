@@ -1,12 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-extern NSString *const kMobileTermBaseDir;
-extern NSString *const kMobileTermConfigPath;
-extern NSString *const kMobileTermFontsDir;
-extern NSString *const kMobileTermKeysPath;
-extern NSString *const kMobileTermSocketPath;
-
 extern NSString *const kAppSettingsDidReloadNotification;
 
 typedef NS_ENUM(NSInteger, BellMode) {
@@ -29,6 +23,14 @@ typedef NS_ENUM(NSInteger, ExitAction) {
     ExitActionClose = 3,
 };
 
+typedef NS_ENUM(NSInteger, TabBarThemeMode) {
+    TabBarThemeAdaptive = 0,
+    TabBarThemeDark = 1,
+    TabBarThemeLight = 2,
+    TabBarThemeAdaptiveDark = 3,
+    TabBarThemeAdaptiveLight = 4,
+};
+
 @interface AppSettings : NSObject
 
 @property (nonatomic, copy) NSString *fontName;
@@ -43,6 +45,7 @@ typedef NS_ENUM(NSInteger, ExitAction) {
 @property (nonatomic, assign) BellMode bellMode;
 @property (nonatomic, assign) ClipboardReadMode clipboardReadMode;
 @property (nonatomic, assign) ExitAction exitAction;
+@property (nonatomic, assign) TabBarThemeMode tabBarThemeMode;
 @property (nonatomic, assign) BOOL showTabBar;
 @property (nonatomic, assign) BOOL showExtraKeys;
 @property (nonatomic, assign) BOOL pinchToZoom;

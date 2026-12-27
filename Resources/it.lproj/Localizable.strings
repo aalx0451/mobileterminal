@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Seleziona output";
 "THEME_IMPORTED_FMT" = "Tema “%@” importato";
 "THEME_IMPORT_FAILED" = "Impossibile importare il tema";
+
+"ROW_TAB_BAR_THEME" = "Tema barra pannelli";
+"TAB_THEME_ADAPTIVE" = "Adattivo";
+"TAB_THEME_DARK" = "Scuro";
+"TAB_THEME_LIGHT" = "Chiaro";
+"TAB_THEME_ADAPTIVE_DARK" = "Adattivo (scuro)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Adattivo (chiaro)";

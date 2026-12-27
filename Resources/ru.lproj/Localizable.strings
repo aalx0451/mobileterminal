@@ -70,3 +70,10 @@
 "MENU_SELECT_OUTPUT" = "Выбрать вывод";
 "THEME_IMPORTED_FMT" = "Тема «%@» импортирована";
 "THEME_IMPORT_FAILED" = "Не удалось импортировать тему";
+
+"ROW_TAB_BAR_THEME" = "Тема панели вкладок";
+"TAB_THEME_ADAPTIVE" = "Адаптивная";
+"TAB_THEME_DARK" = "Тёмная";
+"TAB_THEME_LIGHT" = "Светлая";
+"TAB_THEME_ADAPTIVE_DARK" = "Адаптивная (тёмная)";
+"TAB_THEME_ADAPTIVE_LIGHT" = "Адаптивная (светлая)";
