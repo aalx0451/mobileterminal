@@ -49,10 +49,10 @@ LAUNCH_IMAGES = \
 	Default-Landscape~ipad.png Default-Landscape@2x~ipad.png
 
 INCS      = -ISources -ISources/Misc -ISources/Control -ISources/Terminal -ISources/UI
-OPTFLAGS ?= -O2
+OPTFLAGS ?= -flto=full -O3 -fvisibility=hidden
 CFLAGS   ?= $(OPTFLAGS) -Wall -Wextra -Wno-unused-parameter -std=gnu99 $(INCS)
 OBJCFLAGS ?= $(OPTFLAGS) -Wall -Wno-unused-parameter -Wno-deprecated-declarations -fobjc-arc $(INCS)
-LDFLAGS  ?= -lobjc -lutil \
+LDFLAGS  ?= -flto=full -Wl,-S,-dead_strip -lobjc -lutil \
 	-framework Foundation \
 	-framework UIKit \
 	-framework CoreGraphics \
@@ -80,7 +80,7 @@ tool: $(TOOL_BIN)
 $(TOOL_BIN): tools/mterm.c
 	$Vmkdir -p $(BUILD_DIR)
 	$vprintf '\tCCLD\t%s\n' '$@'
-	$V$(CC) $(OPTFLAGS) -Wall -Wextra -std=gnu99 $< -o $@
+	$V$(CC) $(OPTFLAGS) -Wl,-S,-dead_strip -Wall -Wextra -std=gnu99 $< -o $@
 	$vprintf '\tSTRIP\t%s\n' '$@'
 	$V$(STRIP) -x $@
 	$vprintf '\tLDID\t%s\n' '$@'
