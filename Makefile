@@ -1,5 +1,5 @@
 PACKAGE  = mobileterminal
-VERSION  = 2.4-1
+VERSION  = 2.5-1
 ARCH     = iphoneos-arm
 APP_NAME = Terminal.app
 EXEC     = Terminal
