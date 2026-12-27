@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Tutup Tab?";
 "CLOSE_TAB_MSG_FMT" = "Proses “%@” masih berjalan dalam tab ini.";
+
+"NEW_TAB_PROFILE" = "Tab Baharu dengan Profil";
+"MENU_SELECT_OUTPUT" = "Pilih Output";
+"THEME_IMPORTED_FMT" = "Tema “%@” diimport";
+"THEME_IMPORT_FAILED" = "Gagal mengimport tema";

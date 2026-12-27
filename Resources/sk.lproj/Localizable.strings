@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Zavrieť tab?";
 "CLOSE_TAB_MSG_FMT" = "V tomto tabe ešte beží proces „%@“.";
+
+"NEW_TAB_PROFILE" = "Nový tab s profilom";
+"MENU_SELECT_OUTPUT" = "Vybrať výstup";
+"THEME_IMPORTED_FMT" = "Motív „%@“ bol importovaný";
+"THEME_IMPORT_FAILED" = "Motív sa nepodarilo importovať";

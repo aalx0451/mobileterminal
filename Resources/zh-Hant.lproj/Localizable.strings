@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "要關閉標籤頁嗎？";
 "CLOSE_TAB_MSG_FMT" = "程序「%@」仍在此標籤頁中執行。";
+
+"NEW_TAB_PROFILE" = "使用描述檔新增標籤頁";
+"MENU_SELECT_OUTPUT" = "選取輸出";
+"THEME_IMPORTED_FMT" = "已匯入主題「%@」";
+"THEME_IMPORT_FAILED" = "無法匯入主題";

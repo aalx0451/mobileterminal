@@ -1236,6 +1236,16 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     if (_hasSelection && _detectedManName) {
         [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_OPEN_MAN", nil) action:@selector(openManPageAction:)]];
     }
+    if (_hasSelection && _session) {
+        int r0, c0, r1, c1, outS = 0, outE = 0;
+        [self normalizedSelectionStartRow:&r0 col:&c0 endRow:&r1 col:&c1];
+        vt_term_lock(_session.vt);
+        BOOL hasRange = vt_term_command_output_range(_session.vt, r0, &outS, &outE);
+        vt_term_unlock(_session.vt);
+        if (hasRange && (r0 != outS || r1 != outE)) {
+            [items addObject:[[UIMenuItem alloc] initWithTitle:NSLocalizedString(@"MENU_SELECT_OUTPUT", nil) action:@selector(selectCommandOutputAction:)]];
+        }
+    }
 
     UIMenuController *menu = [UIMenuController sharedMenuController];
     menu.menuItems = items;
@@ -1580,6 +1590,7 @@ static BOOL ParseManTopic(NSString *raw, NSString **outSec, NSString **outName) 
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
     if (action == @selector(openURLAction:)) return (_hasSelection && _detectedURL != nil);
     if (action == @selector(openManPageAction:)) return (_hasSelection && _detectedManName != nil);
+    if (action == @selector(selectCommandOutputAction:)) return (_hasSelection && _session != nil);
     if (action == @selector(copyAction:)) return _hasSelection;
     if (action == @selector(pasteAction:)) return YES;
     return NO;
@@ -1599,6 +1610,26 @@ static BOOL ParseManTopic(NSString *raw, NSString **outSec, NSString **outName) 
     if (name && [self.delegate respondsToSelector:@selector(terminalView:openManPage:section:)]) {
         [self.delegate terminalView:self openManPage:name section:sec];
     }
+}
+
+- (void)selectCommandOutputAction:(id)sender {
+    if (!_hasSelection || !_session) return;
+    int r0, c0, r1, c1, outS = 0, outE = 0;
+    [self normalizedSelectionStartRow:&r0 col:&c0 endRow:&r1 col:&c1];
+    vt_term_lock(_session.vt);
+    int cols = vt_term_cols(_session.vt);
+    BOOL ok = vt_term_command_output_range(_session.vt, r0, &outS, &outE);
+    vt_term_unlock(_session.vt);
+    if (!ok) return;
+    _selStartRow = outS;
+    _selStartCol = 0;
+    _selEndRow = outE;
+    _selEndCol = MAX(0, cols - 1);
+    _hasSelection = YES;
+    [self updateDetectedURL];
+    [self positionSelectionHandles];
+    [self setNeedsDisplay];
+    [self showSelectionMenu];
 }
 
 - (void)copyAction:(id)sender {
@@ -1751,6 +1782,11 @@ static inline void FlushGlyphRun(CGContextRef ctx, CTFontRef font, CGColorRef co
         int absRow = r - sbOff;
         const vt_cell_t *line = vt_term_row(vt, absRow, NULL);
         if (!line) continue;
+
+        if (_leftPad >= 2.0f && (vt_term_row_mark(vt, absRow) & VT_MARK_PROMPT)) {
+            CGContextSetFillColorWithColor(ctx, [self dimColorFrom:_fgCG]);
+            CGContextFillRect(ctx, CGRectMake(0.0f, y + linePadTop + 2.0f, 2.0f, MAX(4.0f, _cellH - linePadTop - 4.0f)));
+        }
 
         CGColorRef runBg = NULL;
         CGFloat runX = 0.0f, runW = 0.0f;

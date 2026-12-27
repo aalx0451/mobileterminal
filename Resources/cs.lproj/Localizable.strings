@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Zavřít panel?";
 "CLOSE_TAB_MSG_FMT" = "V tomto panelu stále běží proces „%@“.";
+
+"NEW_TAB_PROFILE" = "Nový panel s profilem";
+"MENU_SELECT_OUTPUT" = "Vybrat výstup";
+"THEME_IMPORTED_FMT" = "Motiv „%@“ byl importován";
+"THEME_IMPORT_FAILED" = "Motiv se nepodařilo importovat";

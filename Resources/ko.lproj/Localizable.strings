@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "탭을 닫으시겠습니까?";
 "CLOSE_TAB_MSG_FMT" = "이 탭에서 ‘%@’ 프로세스가 아직 실행 중입니다.";
+
+"NEW_TAB_PROFILE" = "프로필로 새 탭 열기";
+"MENU_SELECT_OUTPUT" = "출력 선택";
+"THEME_IMPORTED_FMT" = "‘%@’ 테마를 가져왔습니다";
+"THEME_IMPORT_FAILED" = "테마를 가져오지 못했습니다";

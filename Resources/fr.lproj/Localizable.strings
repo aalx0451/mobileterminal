@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Fermer l’onglet ?";
 "CLOSE_TAB_MSG_FMT" = "Le processus « %@ » est encore en cours d’exécution dans cet onglet.";
+
+"NEW_TAB_PROFILE" = "Nouvel onglet avec profil";
+"MENU_SELECT_OUTPUT" = "Sélectionner la sortie";
+"THEME_IMPORTED_FMT" = "Thème « %@ » importé";
+"THEME_IMPORT_FAILED" = "Échec de l’importation du thème";

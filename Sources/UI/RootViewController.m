@@ -13,8 +13,9 @@
 static const CGFloat kTabBarHeight = 30.0f;
 static const NSInteger kTabLeftEdgeTag = 9101;
 static const NSInteger kTabBgLayerTag = 9102;
+static const NSInteger kTabProgressTag = 9103;
 
-@interface RootViewController () <TerminalSessionDelegate, TerminalViewDelegate, SettingsViewControllerDelegate, ControlServerDelegate, UIAlertViewDelegate, UIGestureRecognizerDelegate>
+@interface RootViewController () <TerminalSessionDelegate, TerminalViewDelegate, SettingsViewControllerDelegate, ControlServerDelegate, UIAlertViewDelegate, UIActionSheetDelegate, UIGestureRecognizerDelegate>
 {
     NSMutableArray *_sessions;
     NSInteger _activeIndex;
@@ -26,6 +27,7 @@ static const NSInteger kTabBgLayerTag = 9102;
     NSMutableArray *_pendingClipDecisions;
     BOOL _clipAlertVisible;
     int _pendingCloseTabId;
+    NSArray *_profileSheetThemeNames;
 
     SkeuoBarView *_tabBar;
     UIScrollView *_tabScroll;
@@ -105,6 +107,9 @@ static const NSInteger kTabBgLayerTag = 9102;
     _addTabBtn = [UIButton buttonWithType:UIButtonTypeCustom];
     _addTabBtn.showsTouchWhenHighlighted = YES;
     [_addTabBtn addTarget:self action:@selector(newTabTapped) forControlEvents:UIControlEventTouchUpInside];
+    UILongPressGestureRecognizer *addLP = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(addTabLongPressed:)];
+    addLP.minimumPressDuration = 0.35;
+    [_addTabBtn addGestureRecognizer:addLP];
     [_tabBar addSubview:_addTabBtn];
 
     _settingsBtn = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -311,6 +316,7 @@ static const NSInteger kTabBgLayerTag = 9102;
 
         [_tabScroll addSubview:tab];
         [_tabViews addObject:tab];
+        [self updateProgressBarOnTabView:tab forSession:sess];
         x += tabW;
     }
 
@@ -322,6 +328,53 @@ static const NSInteger kTabBgLayerTag = 9102;
         [_tabScroll setContentOffset:CGPointMake(targetX, 0.0f) animated:NO];
     } else if (!scrollable && _tabScroll.contentOffset.x != 0.0f) {
         [_tabScroll setContentOffset:CGPointZero animated:NO];
+    }
+}
+
+- (void)updateProgressBarOnTabView:(UIView *)tab forSession:(TerminalSession *)sess {
+    UIView *bar = [tab viewWithTag:kTabProgressTag];
+    int state = sess.progressState;
+    int prog = sess.progressValue;
+    if (state <= 0 || sess.hasExited) {
+        if (bar) {
+            [bar.layer removeAllAnimations];
+            [bar removeFromSuperview];
+        }
+        return;
+    }
+
+    CGFloat tabW = tab.bounds.size.width;
+    CGFloat barH = 2.5f;
+    CGFloat w = (state == 3) ? tabW : ((prog > 0) ? MAX(2.0f, tabW * (CGFloat)prog / 100.0f) : tabW);
+    if (state == 1 && prog <= 0) w = 0.0f;
+
+    UIColor *col;
+    if (state == 2) col = [UIColor colorWithRed:0.85f green:0.25f blue:0.21f alpha:1.0f];
+    else if (state == 4) col = [UIColor colorWithRed:0.88f green:0.58f blue:0.14f alpha:1.0f];
+    else col = [UIColor colorWithRed:0.18f green:0.50f blue:0.93f alpha:1.0f];
+
+    if (!bar) {
+        bar = [[UIView alloc] initWithFrame:CGRectMake(0.0f, kTabBarHeight - barH, w, barH)];
+        bar.tag = kTabProgressTag;
+        bar.userInteractionEnabled = NO;
+        [tab addSubview:bar];
+    } else {
+        bar.frame = CGRectMake(0.0f, kTabBarHeight - barH, w, barH);
+    }
+    bar.backgroundColor = col;
+
+    [bar.layer removeAllAnimations];
+    if (state == 3) {
+        bar.alpha = 0.90f;
+        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        pulse.fromValue = @0.90f;
+        pulse.toValue = @0.35f;
+        pulse.duration = 0.70;
+        pulse.autoreverses = YES;
+        pulse.repeatCount = HUGE_VALF;
+        [bar.layer addAnimation:pulse forKey:@"pulse"];
+    } else {
+        bar.alpha = 1.0f;
     }
 }
 
@@ -761,6 +814,44 @@ static const NSInteger kTabBgLayerTag = 9102;
     [self addSessionWithCommand:nil cwd:nil title:nil cols:c rows:r skipLayout:NO];
 }
 
+- (void)addTabLongPressed:(UILongPressGestureRecognizer *)gr {
+    if (gr.state != UIGestureRecognizerStateBegan) return;
+    NSArray *themes = [TerminalTheme allThemes];
+    if ([themes count] == 0) return;
+
+    NSMutableArray *names = [NSMutableArray arrayWithCapacity:[themes count]];
+    UIActionSheet *sheet = [[UIActionSheet alloc] initWithTitle:NSLocalizedString(@"NEW_TAB_PROFILE", nil)
+                                                       delegate:self
+                                              cancelButtonTitle:nil
+                                         destructiveButtonTitle:nil
+                                              otherButtonTitles:nil];
+    for (TerminalTheme *t in themes) {
+        [names addObject:t.name];
+        [sheet addButtonWithTitle:t.name];
+    }
+    sheet.cancelButtonIndex = [sheet addButtonWithTitle:NSLocalizedString(@"CANCEL", nil)];
+    _profileSheetThemeNames = names;
+
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        [sheet showFromRect:_addTabBtn.bounds inView:_addTabBtn animated:YES];
+    } else {
+        [sheet showInView:self.view];
+    }
+}
+
+- (void)actionSheet:(UIActionSheet *)sheet clickedButtonAtIndex:(NSInteger)idx {
+    NSArray *names = _profileSheetThemeNames;
+    _profileSheetThemeNames = nil;
+    if (!names || idx < 0 || idx >= (NSInteger)[names count]) return;
+    NSString *themeName = [names objectAtIndex:(NSUInteger)idx];
+    int c = 80, r = 24;
+    [_terminalView estimatedCols:&c rows:&r];
+    TerminalSession *s = [self addSessionWithCommand:nil cwd:nil title:nil cols:c rows:r skipLayout:YES];
+    s.themeName = themeName;
+    _terminalView.session = s;
+    [self layoutContent];
+}
+
 - (void)tabTapped:(UIButton *)btn {
     if (_draggingTabView) return;
     int tid = (int)btn.tag;
@@ -858,6 +949,22 @@ static const NSInteger kTabBgLayerTag = 9102;
         [_terminalView reloadInputViews];
     }
     [self layoutContent];
+}
+
+- (void)handleImportedThemeURL:(NSURL *)url {
+    if (!url || ![url isFileURL]) return;
+    NSString *err = nil;
+    NSString *name = [TerminalTheme importTerminalThemeAtURL:url error:&err];
+    if (name) {
+        NSString *msg = [NSString stringWithFormat:NSLocalizedString(@"THEME_IMPORTED_FMT", nil), name];
+        [SkeuoHUD showInView:self.view text:msg duration:2.0];
+    } else {
+        [SkeuoHUD showInView:self.view text:NSLocalizedString(@"THEME_IMPORT_FAILED", nil) duration:2.0];
+    }
+    NSString *path = [url path];
+    if ([path rangeOfString:@"/Documents/Inbox/"].location != NSNotFound) {
+        [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+    }
 }
 
 - (void)settingsDidChange {
@@ -1123,6 +1230,19 @@ static const NSInteger kTabBgLayerTag = 9102;
     [self rebuildTabButtons];
     if (session == _terminalView.session) {
         [_terminalView refreshDisplay];
+    }
+}
+
+- (void)terminalSessionProgressChanged:(TerminalSession *)session state:(int)state progress:(int)progress {
+    NSUInteger idx = [_sessions indexOfObject:session];
+    if (idx == NSNotFound || idx >= [_tabViews count]) return;
+    UIView *tv = [_tabViews objectAtIndex:idx];
+    [self updateProgressBarOnTabView:tv forSession:session];
+}
+
+- (void)terminalSessionCommandFinished:(TerminalSession *)session exitCode:(int)code hasCode:(BOOL)hasCode {
+    if (session != _terminalView.session && hasCode && code != 0) {
+        [self rebuildTabButtons];
     }
 }
 

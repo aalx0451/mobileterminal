@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Vols tancar la pestanya?";
 "CLOSE_TAB_MSG_FMT" = "El procés «%@» encara s'està executant en aquesta pestanya.";
+
+"NEW_TAB_PROFILE" = "Pestanya nova amb perfil";
+"MENU_SELECT_OUTPUT" = "Selecciona la sortida";
+"THEME_IMPORTED_FMT" = "S’ha importat el tema «%@»";
+"THEME_IMPORT_FAILED" = "No s’ha pogut importar el tema";

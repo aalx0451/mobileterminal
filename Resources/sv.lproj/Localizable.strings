@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Stäng flik?";
 "CLOSE_TAB_MSG_FMT" = "Processen ”%@” körs fortfarande i den här fliken.";
+
+"NEW_TAB_PROFILE" = "Ny flik med profil";
+"MENU_SELECT_OUTPUT" = "Markera utdata";
+"THEME_IMPORTED_FMT" = "Temat ”%@” importerades";
+"THEME_IMPORT_FAILED" = "Det gick inte att importera temat";

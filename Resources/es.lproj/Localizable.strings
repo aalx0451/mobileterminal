@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "¿Cerrar pestaña?";
 "CLOSE_TAB_MSG_FMT" = "El proceso “%@” todavía se está ejecutando en esta pestaña.";
+
+"NEW_TAB_PROFILE" = "Nueva pestaña con perfil";
+"MENU_SELECT_OUTPUT" = "Seleccionar salida";
+"THEME_IMPORTED_FMT" = "Tema “%@” importado";
+"THEME_IMPORT_FAILED" = "No se pudo importar el tema";

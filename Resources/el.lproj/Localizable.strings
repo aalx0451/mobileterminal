@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Κλείσιμο καρτέλας;";
 "CLOSE_TAB_MSG_FMT" = "Η διεργασία «%@» εκτελείται ακόμη σε αυτή την καρτέλα.";
+
+"NEW_TAB_PROFILE" = "Νέα καρτέλα με προφίλ";
+"MENU_SELECT_OUTPUT" = "Επιλογή εξόδου";
+"THEME_IMPORTED_FMT" = "Το θέμα «%@» εισήχθη";
+"THEME_IMPORT_FAILED" = "Αποτυχία εισαγωγής θέματος";

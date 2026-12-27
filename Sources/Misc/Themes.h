@@ -19,6 +19,7 @@
 - (uint32_t)cursorRGB;
 
 + (instancetype)themeFromDictionary:(NSDictionary *)dict fallbackName:(NSString *)fallbackName;
++ (NSString *)importTerminalThemeAtURL:(NSURL *)url error:(NSString **)outError;
 + (NSArray *)allThemes;
 + (void)reloadCustomThemes;
 + (TerminalTheme *)themeAtIndex:(NSInteger)index;

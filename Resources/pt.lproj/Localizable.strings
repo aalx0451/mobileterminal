@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Fechar separador?";
 "CLOSE_TAB_MSG_FMT" = "O processo “%@” ainda está em execução neste separador.";
+
+"NEW_TAB_PROFILE" = "Novo separador com perfil";
+"MENU_SELECT_OUTPUT" = "Selecionar saída";
+"THEME_IMPORTED_FMT" = "Tema “%@” importado";
+"THEME_IMPORT_FAILED" = "Falha ao importar tema";

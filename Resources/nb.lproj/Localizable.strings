@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Lukk fane?";
 "CLOSE_TAB_MSG_FMT" = "Prosessen «%@» kjører fortsatt i denne fanen.";
+
+"NEW_TAB_PROFILE" = "Ny fane med profil";
+"MENU_SELECT_OUTPUT" = "Velg utdata";
+"THEME_IMPORTED_FMT" = "Temaet «%@» ble importert";
+"THEME_IMPORT_FAILED" = "Kunne ikke importere tema";

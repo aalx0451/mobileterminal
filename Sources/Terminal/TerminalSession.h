@@ -11,6 +11,8 @@
 - (void)terminalSessionTitleChanged:(TerminalSession *)session title:(NSString *)title;
 - (void)terminalSessionBell:(TerminalSession *)session;
 - (void)terminalSessionDidExit:(TerminalSession *)session status:(int)status;
+- (void)terminalSessionProgressChanged:(TerminalSession *)session state:(int)state progress:(int)progress;
+- (void)terminalSessionCommandFinished:(TerminalSession *)session exitCode:(int)code hasCode:(BOOL)hasCode;
 - (void)terminalSession:(TerminalSession *)session
 requestClipboardReadForSelection:(char)selection
                decision:(void (^)(BOOL allow))decision;
@@ -25,6 +27,8 @@ requestClipboardReadForSelection:(char)selection
 @property (nonatomic, assign, readonly) BOOL hasExited;
 @property (nonatomic, assign, readonly) int exitStatus;
 @property (nonatomic, assign, readonly) BOOL hasUnreadBell;
+@property (nonatomic, assign, readonly) int progressState;
+@property (nonatomic, assign, readonly) int progressValue;
 @property (nonatomic, assign, readonly) pid_t childPid;
 @property (nonatomic, copy, readonly) NSString *oscTitle;
 @property (nonatomic, copy, readonly) NSString *displayTitle;

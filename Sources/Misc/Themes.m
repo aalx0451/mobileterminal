@@ -260,6 +260,57 @@ static BOOL RGBIsDark(uint32_t rgb) {
     ];
 }
 
++ (NSString *)importTerminalThemeAtURL:(NSURL *)url error:(NSString **)outError {
+    if (!url || ![url isFileURL]) {
+        if (outError) *outError = @"invalid url";
+        return nil;
+    }
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    if (!data || [data length] == 0) {
+        if (outError) *outError = @"empty file";
+        return nil;
+    }
+    id obj = [NSPropertyListSerialization propertyListWithData:data
+                                                       options:NSPropertyListImmutable
+                                                        format:NULL
+                                                         error:nil];
+    if (![obj isKindOfClass:[NSDictionary class]]) {
+        if (outError) *outError = @"invalid plist";
+        return nil;
+    }
+    NSString *fallback = [[url lastPathComponent] stringByDeletingPathExtension];
+    TerminalTheme *t = [self themeFromTerminalPlist:(NSDictionary *)obj fallbackName:fallback];
+    if (!t) {
+        if (outError) *outError = @"invalid theme";
+        return nil;
+    }
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *dir = kMobileTermThemesDir;
+    if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil]) {
+        dir = @"/var/mobile/Library/MobileTerminal/themes";
+        if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil]) {
+            if (outError) *outError = @"cannot create themes dir";
+            return nil;
+        }
+    }
+
+    NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\:"];
+    NSString *base = [[t.name componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@"_"];
+    base = [base stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if ([base length] == 0) base = [fallback length] ? fallback : @"Imported";
+    NSString *dest = [dir stringByAppendingPathComponent:[base stringByAppendingPathExtension:@"terminal"]];
+
+    NSError *werr = nil;
+    if (![data writeToFile:dest options:NSDataWritingAtomic error:&werr]) {
+        if (outError) *outError = [werr localizedDescription] ?: @"write failed";
+        return nil;
+    }
+
+    [self reloadCustomThemes];
+    return t.name;
+}
+
 + (void)reloadCustomThemes {
     NSMutableArray *list = [NSMutableArray arrayWithArray:[self builtInThemes]];
     NSFileManager *fm = [NSFileManager defaultManager];

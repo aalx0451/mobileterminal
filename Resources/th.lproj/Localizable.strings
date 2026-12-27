@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "ปิดแท็บหรือไม่?";
 "CLOSE_TAB_MSG_FMT" = "โปรเซส “%@” ยังคงทำงานอยู่ในแท็บนี้";
+
+"NEW_TAB_PROFILE" = "แท็บใหม่พร้อมโปรไฟล์";
+"MENU_SELECT_OUTPUT" = "เลือกเอาต์พุต";
+"THEME_IMPORTED_FMT" = "นำเข้าธีม “%@” แล้ว";
+"THEME_IMPORT_FAILED" = "นำเข้าธีมไม่สำเร็จ";

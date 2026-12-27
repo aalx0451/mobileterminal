@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Tabblad sluiten?";
 "CLOSE_TAB_MSG_FMT" = "Het proces ‘%@’ wordt nog uitgevoerd in dit tabblad.";
+
+"NEW_TAB_PROFILE" = "Nieuw tabblad met profiel";
+"MENU_SELECT_OUTPUT" = "Selecteer uitvoer";
+"THEME_IMPORTED_FMT" = "Thema ‘%@’ geïmporteerd";
+"THEME_IMPORT_FAILED" = "Kan thema niet importeren";

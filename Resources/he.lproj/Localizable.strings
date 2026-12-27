@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "לסגור כרטיסייה?";
 "CLOSE_TAB_MSG_FMT" = "התהליך ״%@״ עדיין פועל בכרטיסייה זו.";
+
+"NEW_TAB_PROFILE" = "כרטיסייה חדשה עם פרופיל";
+"MENU_SELECT_OUTPUT" = "בחר פלט";
+"THEME_IMPORTED_FMT" = "הערכה ״%@״ יובאה";
+"THEME_IMPORT_FAILED" = "ייבוא הערכה נכשל";

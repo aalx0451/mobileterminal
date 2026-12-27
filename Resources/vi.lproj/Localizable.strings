@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Đóng thẻ?";
 "CLOSE_TAB_MSG_FMT" = "Tiến trình “%@” vẫn đang chạy trong thẻ này.";
+
+"NEW_TAB_PROFILE" = "Thẻ mới với hồ sơ";
+"MENU_SELECT_OUTPUT" = "Chọn đầu ra";
+"THEME_IMPORTED_FMT" = "Đã nhập chủ đề “%@”";
+"THEME_IMPORT_FAILED" = "Không thể nhập chủ đề";

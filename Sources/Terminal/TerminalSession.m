@@ -28,6 +28,8 @@
     volatile BOOL _hasExited;
     int _exitStatus;
     BOOL _hasUnreadBell;
+    int _progressState;
+    int _progressValue;
     volatile BOOL _redrawScheduled;
     int _cols;
     int _rows;
@@ -65,6 +67,8 @@
 - (void)handlePaletteChanged:(int)index rgb:(uint32_t)rgb reset:(BOOL)reset;
 - (void)handleDefaultColorChanged:(int)which rgb:(uint32_t)rgb reset:(BOOL)reset;
 - (BOOL)handleQueryColor:(int)which index:(int)index r:(uint8_t *)r g:(uint8_t *)g b:(uint8_t *)b;
+- (void)handleCommandFinished:(int)code hasCode:(BOOL)hasCode;
+- (void)handleProgressChanged:(int)state progress:(int)progress;
 @end
 
 static void cb_write_pty(void *ctx, const char *data, size_t len) {
@@ -93,6 +97,12 @@ static void cb_default_color_changed(void *ctx, int which, uint32_t rgb, bool re
 }
 static bool cb_query_color(void *ctx, int which, int index, uint8_t *r, uint8_t *g, uint8_t *b) {
     return [(__bridge TerminalSession *)ctx handleQueryColor:which index:index r:r g:g b:b];
+}
+static void cb_command_finished(void *ctx, int exit_code, bool has_code) {
+    [(__bridge TerminalSession *)ctx handleCommandFinished:exit_code hasCode:(BOOL)has_code];
+}
+static void cb_progress_changed(void *ctx, int state, int progress) {
+    [(__bridge TerminalSession *)ctx handleProgressChanged:state progress:progress];
 }
 
 static void write_all(int fd, const char *data, size_t len) {
@@ -439,6 +449,8 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
 - (BOOL)hasExited { return _hasExited; }
 - (int)exitStatus { return _exitStatus; }
 - (BOOL)hasUnreadBell { return _hasUnreadBell; }
+- (int)progressState { return _progressState; }
+- (int)progressValue { return _progressValue; }
 - (pid_t)childPid { return _pid; }
 - (NSString *)oscTitle { return _oscTitle ?: @""; }
 - (NSString *)displayTitle { return _displayTitle ?: NSLocalizedString(@"TAB_TERMINAL", nil); }
@@ -486,6 +498,8 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
         cb.palette_changed = cb_palette_changed;
         cb.default_color_changed = cb_default_color_changed;
         cb.query_color = cb_query_color;
+        cb.command_finished = cb_command_finished;
+        cb.progress_changed = cb_progress_changed;
 
         _vt = vt_term_new(_cols, _rows, scrollbackMax, &cb);
     }
@@ -644,6 +658,8 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
     _cwd = nil;
     _initialCommand = nil;
     _hasUnreadBell = NO;
+    _progressState = 0;
+    _progressValue = 0;
     [self start];
     [self scheduleRedraw];
     if ([self.delegate respondsToSelector:@selector(terminalSessionTitleChanged:title:)]) {
@@ -793,6 +809,8 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
         if (!_closed) {
             _hasExited = YES;
             _exitStatus = exitStatus;
+            _progressState = 0;
+            _progressValue = 0;
             ExitAction act = [AppSettings sharedSettings].exitAction;
             if (act == ExitActionClose && _scrollToTopOnExit) {
                 act = ExitActionLine;
@@ -1120,6 +1138,27 @@ static size_t b64_encode(const uint8_t *src, size_t len, char *dst) {
     } else return NO;
     [TerminalTheme rgbFromColorCode:rgb r:r g:g b:b];
     return YES;
+}
+
+- (void)handleCommandFinished:(int)code hasCode:(BOOL)hasCode {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_closed) return;
+        if ([self.delegate respondsToSelector:@selector(terminalSessionCommandFinished:exitCode:hasCode:)]) {
+            [self.delegate terminalSessionCommandFinished:self exitCode:code hasCode:hasCode];
+        }
+    });
+}
+
+- (void)handleProgressChanged:(int)state progress:(int)progress {
+    if (_progressState == state && _progressValue == progress) return;
+    _progressState = state;
+    _progressValue = progress;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_closed) return;
+        if ([self.delegate respondsToSelector:@selector(terminalSessionProgressChanged:state:progress:)]) {
+            [self.delegate terminalSessionProgressChanged:self state:state progress:progress];
+        }
+    });
 }
 
 - (NSString *)extractPlainTextFromRow:(int)startRow col:(int)startCol

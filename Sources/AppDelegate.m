@@ -48,7 +48,26 @@ static NSData *CreateSilentWavData(void) {
     _root = [[RootViewController alloc] init];
     self.window.rootViewController = _root;
     [self.window makeKeyAndVisible];
+    NSURL *launchURL = [launchOptions objectForKey:UIApplicationLaunchOptionsURLKey];
+    if (launchURL && [launchURL isFileURL] &&
+        [[[launchURL pathExtension] lowercaseString] isEqualToString:@"terminal"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self->_root handleImportedThemeURL:launchURL];
+        });
+    }
     return YES;
+}
+
+- (BOOL)application:(UIApplication *)application
+            openURL:(NSURL *)url
+  sourceApplication:(NSString *)sourceApplication
+         annotation:(id)annotation {
+    if (url && [url isFileURL] &&
+        [[[url pathExtension] lowercaseString] isEqualToString:@"terminal"]) {
+        [_root handleImportedThemeURL:url];
+        return YES;
+    }
+    return NO;
 }
 
 - (void)startSilentAudio {

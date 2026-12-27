@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Tab schließen?";
 "CLOSE_TAB_MSG_FMT" = "Der Prozess „%@“ läuft noch in diesem Tab.";
+
+"NEW_TAB_PROFILE" = "Neuer Tab mit Profil";
+"MENU_SELECT_OUTPUT" = "Ausgabe auswählen";
+"THEME_IMPORTED_FMT" = "Thema „%@“ importiert";
+"THEME_IMPORT_FAILED" = "Thema konnte nicht importiert werden";

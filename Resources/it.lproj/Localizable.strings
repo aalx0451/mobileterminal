@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Chiudere il pannello?";
 "CLOSE_TAB_MSG_FMT" = "Il processo “%@” è ancora in esecuzione in questo pannello.";
+
+"NEW_TAB_PROFILE" = "Nuovo pannello con profilo";
+"MENU_SELECT_OUTPUT" = "Seleziona output";
+"THEME_IMPORTED_FMT" = "Tema “%@” importato";
+"THEME_IMPORT_FAILED" = "Impossibile importare il tema";

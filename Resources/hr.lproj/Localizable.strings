@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Zatvoriti karticu?";
 "CLOSE_TAB_MSG_FMT" = "Proces „%@” se još uvijek izvodi na ovoj kartici.";
+
+"NEW_TAB_PROFILE" = "Nova kartica s profilom";
+"MENU_SELECT_OUTPUT" = "Odaberi ispis";
+"THEME_IMPORTED_FMT" = "Tema „%@” je uvezena";
+"THEME_IMPORT_FAILED" = "Uvoz teme nije uspio";

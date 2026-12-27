@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Suljetaanko välilehti?";
 "CLOSE_TAB_MSG_FMT" = "Prosessi ”%@” on yhä käynnissä tällä välilehdellä.";
+
+"NEW_TAB_PROFILE" = "Uusi välilehti profiililla";
+"MENU_SELECT_OUTPUT" = "Valitse tuloste";
+"THEME_IMPORTED_FMT" = "Teema ”%@” tuotiin";
+"THEME_IMPORT_FAILED" = "Teeman tuonti epäonnistui";

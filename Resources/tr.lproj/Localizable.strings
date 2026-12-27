@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Sekme Kapatılsın mı?";
 "CLOSE_TAB_MSG_FMT" = "Bu sekmede “%@” işlemi hâlâ çalışıyor.";
+
+"NEW_TAB_PROFILE" = "Profilli Yeni Sekme";
+"MENU_SELECT_OUTPUT" = "Çıktıyı Seç";
+"THEME_IMPORTED_FMT" = "“%@” teması içe aktarıldı";
+"THEME_IMPORT_FAILED" = "Tema içe aktarılamadı";

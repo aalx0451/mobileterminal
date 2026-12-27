@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Bezárja a lapot?";
 "CLOSE_TAB_MSG_FMT" = "A(z) „%@” folyamat még fut ezen a lapon.";
+
+"NEW_TAB_PROFILE" = "Új lap profillal";
+"MENU_SELECT_OUTPUT" = "Kimenet kijelölése";
+"THEME_IMPORTED_FMT" = "„%@” téma importálva";
+"THEME_IMPORT_FAILED" = "A téma importálása sikertelen";

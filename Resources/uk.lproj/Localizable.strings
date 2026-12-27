@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Закрити вкладку?";
 "CLOSE_TAB_MSG_FMT" = "У цій вкладці ще виконується процес «%@».";
+
+"NEW_TAB_PROFILE" = "Нова вкладка з профілем";
+"MENU_SELECT_OUTPUT" = "Вибрати вивід";
+"THEME_IMPORTED_FMT" = "Тему «%@» імпортовано";
+"THEME_IMPORT_FAILED" = "Не вдалося імпортувати тему";

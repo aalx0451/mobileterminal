@@ -7,5 +7,6 @@
 - (void)refreshActiveView;
 - (void)setApplicationFocused:(BOOL)focused;
 - (void)applyAllSettings;
+- (void)handleImportedThemeURL:(NSURL *)url;
 
 @end

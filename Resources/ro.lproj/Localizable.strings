@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "Închideți fila?";
 "CLOSE_TAB_MSG_FMT" = "Procesul „%@” încă rulează în această filă.";
+
+"NEW_TAB_PROFILE" = "Filă nouă cu profil";
+"MENU_SELECT_OUTPUT" = "Selectează ieșirea";
+"THEME_IMPORTED_FMT" = "Tema „%@” a fost importată";
+"THEME_IMPORT_FAILED" = "Importul temei a eșuat";

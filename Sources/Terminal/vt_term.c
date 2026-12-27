@@ -34,6 +34,7 @@ typedef struct {
     bool wrapped;
     bool dirty;
     bool has_blink;
+    uint8_t mark;
 } vt_line_t;
 
 typedef struct {
@@ -401,12 +402,13 @@ static void restore_cursor(vt_term_t *t, const vt_saved_cursor_t *s) {
     t->single_shift = 0;
 }
 
-static vt_cell_t *push_scrollback_swap(vt_term_t *t, vt_cell_t *src_cells, bool wrapped, bool has_blink) {
+static vt_cell_t *push_scrollback_swap(vt_term_t *t, vt_cell_t *src_cells, bool wrapped, bool has_blink, uint8_t mark) {
     vt_line_t *dst = &t->sb_lines[t->sb_head];
     vt_cell_t *recycled = dst->cells;
     dst->cells = src_cells;
     dst->wrapped = wrapped;
     dst->has_blink = has_blink;
+    dst->mark = mark;
     dst->dirty = true;
     if (!recycled) {
         recycled = (vt_cell_t *)malloc((size_t)t->cols * sizeof(vt_cell_t));
@@ -419,7 +421,7 @@ static vt_cell_t *push_scrollback_swap(vt_term_t *t, vt_cell_t *src_cells, bool 
     return recycled;
 }
 
-static void push_scrollback_copy(vt_term_t *t, const vt_cell_t *cells, int copy_cols, bool wrapped, bool has_blink) {
+static void push_scrollback_copy(vt_term_t *t, const vt_cell_t *cells, int copy_cols, bool wrapped, bool has_blink, uint8_t mark) {
     if (t->sb_max <= 0 || t->on_alt) return;
     vt_line_t *dst = &t->sb_lines[t->sb_head];
     if (!dst->cells) {
@@ -432,6 +434,7 @@ static void push_scrollback_copy(vt_term_t *t, const vt_cell_t *cells, int copy_
         memcpy(dst->cells, cells, (size_t)copy_cols * sizeof(vt_cell_t));
         dst->wrapped = wrapped;
         dst->has_blink = has_blink;
+        dst->mark = mark;
         dst->dirty = true;
     }
     t->sb_head = (t->sb_head + 1) % t->sb_max;
@@ -459,7 +462,7 @@ static void push_screen_to_scrollback(vt_term_t *t) {
         }
     }
     for (int r = 0; r <= last; r++) {
-        push_scrollback_copy(t, t->active[r].cells, t->cols, t->active[r].wrapped, t->active[r].has_blink);
+        push_scrollback_copy(t, t->active[r].cells, t->cols, t->active[r].wrapped, t->active[r].has_blink, t->active[r].mark);
     }
 }
 
@@ -474,7 +477,7 @@ static void scroll_up_region(vt_term_t *t, int top, int bot, int n) {
     for (int i = 0; i < n; i++) {
         vt_cell_t *recycled = t->active[top].cells;
         if (to_sb) {
-            recycled = push_scrollback_swap(t, recycled, t->active[top].wrapped, t->active[top].has_blink);
+            recycled = push_scrollback_swap(t, recycled, t->active[top].wrapped, t->active[top].has_blink, t->active[top].mark);
         }
         for (int r = top; r < bot; r++) {
             t->active[r] = t->active[r + 1];
@@ -483,6 +486,7 @@ static void scroll_up_region(vt_term_t *t, int top, int bot, int n) {
         t->active[bot].cells = recycled;
         t->active[bot].wrapped = false;
         t->active[bot].has_blink = false;
+        t->active[bot].mark = 0;
         if (recycled) {
             clear_line_range(&t->active[bot], 0, t->cols, t->cols, VT_COLOR_DEFAULT, t->cur_bg, false);
         }
@@ -505,6 +509,7 @@ static void scroll_down_region(vt_term_t *t, int top, int bot, int n) {
         }
         t->active[top].cells = recycled;
         t->active[top].wrapped = false;
+        t->active[top].mark = 0;
         clear_line_range(&t->active[top], 0, t->cols, t->cols, VT_COLOR_DEFAULT, t->cur_bg, false);
     }
     t->any_dirty = true;
@@ -1365,6 +1370,62 @@ static void handle_osc(vt_term_t *t) {
             t->cur_link_id = intern_link(t, uri);
             break;
         }
+        case 9: {
+            if (strncmp(arg, "4;", 2) == 0) {
+                const char *p = arg + 2;
+                char *end = NULL;
+                long state = strtol(p, &end, 10);
+                int prog = 0;
+                if (end && *end == ';') {
+                    char *end2 = NULL;
+                    long pv = strtol(end + 1, &end2, 10);
+                    if (end2 != end + 1) prog = (int)pv;
+                }
+                if (state < 0 || state > 4) state = 0;
+                if (prog < 0) prog = 0;
+                if (prog > 100) prog = 100;
+                if (t->cb.progress_changed) {
+                    t->cb.progress_changed(t->cb.ctx, (int)state, prog);
+                }
+            }
+            break;
+        }
+        case 133: {
+            char kind = arg[0];
+            if (kind == 'A' || kind == 'a') {
+                if (t->cur_y >= 0 && t->cur_y < t->rows) {
+                    t->active[t->cur_y].mark |= VT_MARK_PROMPT;
+                    t->active[t->cur_y].dirty = true;
+                    t->any_dirty = true;
+                }
+            } else if (kind == 'B' || kind == 'b') {
+                if (t->cur_y >= 0 && t->cur_y < t->rows) {
+                    t->active[t->cur_y].mark |= VT_MARK_CMD;
+                }
+            } else if (kind == 'C' || kind == 'c') {
+                if (t->cur_y >= 0 && t->cur_y < t->rows) {
+                    t->active[t->cur_y].mark |= VT_MARK_OUTPUT;
+                }
+            } else if (kind == 'D' || kind == 'd') {
+                if (t->cur_y >= 0 && t->cur_y < t->rows) {
+                    t->active[t->cur_y].mark |= VT_MARK_DONE;
+                }
+                bool has_code = false;
+                int code = 0;
+                if (arg[1] == ';' && arg[2] != '\0') {
+                    char *end = NULL;
+                    long v = strtol(arg + 2, &end, 10);
+                    if (end != arg + 2) {
+                        has_code = true;
+                        code = (int)v;
+                    }
+                }
+                if (t->cb.command_finished) {
+                    t->cb.command_finished(t->cb.ctx, code, has_code);
+                }
+            }
+            break;
+        }
         case 10:
         case 11:
         case 12:
@@ -1920,14 +1981,17 @@ void vt_term_reset(vt_term_t *t, bool hard) {
         t->sb_offset = 0;
         for (int r = 0; r < t->rows; r++) {
             t->pri_lines[r].wrapped = false;
+            t->pri_lines[r].mark = 0;
             clear_line_range(&t->pri_lines[r], 0, t->cols, t->cols,
                              VT_COLOR_DEFAULT, VT_COLOR_DEFAULT, false);
             t->alt_lines[r].wrapped = false;
+            t->alt_lines[r].mark = 0;
             clear_line_range(&t->alt_lines[r], 0, t->cols, t->cols,
                              VT_COLOR_DEFAULT, VT_COLOR_DEFAULT, false);
         }
         vt_term_clear_scrollback(t);
         clear_links(t);
+        if (t->cb.progress_changed) t->cb.progress_changed(t->cb.ctx, 0, 0);
         save_cursor(t, &t->saved_pri);
         save_cursor(t, &t->saved_alt);
         t->title[0] = '\0';
@@ -1957,9 +2021,11 @@ static vt_line_t *resize_buffer(vt_line_t *old_lines, int old_rows, int old_cols
             if (sb_term->sb_lines[slot].cells) {
                 memcpy(nl[i].cells, sb_term->sb_lines[slot].cells, (size_t)new_cols * sizeof(vt_cell_t));
                 nl[i].wrapped = sb_term->sb_lines[slot].wrapped;
+                nl[i].mark = sb_term->sb_lines[slot].mark;
                 free(sb_term->sb_lines[slot].cells);
                 sb_term->sb_lines[slot].cells = NULL;
                 sb_term->sb_lines[slot].wrapped = false;
+                sb_term->sb_lines[slot].mark = 0;
             }
             nl[i].dirty = true;
         }
@@ -1970,6 +2036,7 @@ static vt_line_t *resize_buffer(vt_line_t *old_lines, int old_rows, int old_cols
         for (int r = 0; r < old_rows; r++) {
             memcpy(nl[pull + r].cells, old_lines[r].cells, (size_t)copy_cols * sizeof(vt_cell_t));
             nl[pull + r].wrapped = old_lines[r].wrapped;
+            nl[pull + r].mark = old_lines[r].mark;
             nl[pull + r].dirty = true;
         }
         if (cur_y) {
@@ -1995,7 +2062,7 @@ static vt_line_t *resize_buffer(vt_line_t *old_lines, int old_rows, int old_cols
             start_old = push_count;
             if (sb_term && start_old > 0) {
                 for (int r = 0; r < start_old; r++) {
-                    push_scrollback_copy(sb_term, old_lines[r].cells, copy_cols, old_lines[r].wrapped, old_lines[r].has_blink);
+                    push_scrollback_copy(sb_term, old_lines[r].cells, copy_cols, old_lines[r].wrapped, old_lines[r].has_blink, old_lines[r].mark);
                 }
                 sb_delta = start_old;
             }
@@ -2006,6 +2073,7 @@ static vt_line_t *resize_buffer(vt_line_t *old_lines, int old_rows, int old_cols
         for (int r = 0; r < copy_rows; r++) {
             memcpy(nl[r].cells, old_lines[start_old + r].cells, (size_t)copy_cols * sizeof(vt_cell_t));
             nl[r].wrapped = old_lines[start_old + r].wrapped;
+            nl[r].mark = old_lines[start_old + r].mark;
             nl[r].dirty = true;
         }
         if (cur_y) {
@@ -2021,7 +2089,7 @@ static vt_line_t *resize_buffer(vt_line_t *old_lines, int old_rows, int old_cols
 }
 
 static bool reflow_append_line(vt_line_t **arr, int *count, int *cap,
-                               const vt_cell_t *src, int len, int new_cols, bool wrapped) {
+                               const vt_cell_t *src, int len, int new_cols, bool wrapped, uint8_t mark) {
     if (*count >= *cap) {
         int ncap = (*cap == 0) ? 128 : (*cap * 2);
         vt_line_t *na = (vt_line_t *)realloc(*arr, (size_t)ncap * sizeof(vt_line_t));
@@ -2037,6 +2105,7 @@ static bool reflow_append_line(vt_line_t **arr, int *count, int *cap,
     dst->cells = nc;
     dst->wrapped = wrapped;
     dst->dirty = true;
+    dst->mark = mark;
     dst->has_blink = (copy_n > 0) ? cells_have_blink(nc, copy_n) : false;
     return true;
 }
@@ -2060,6 +2129,7 @@ static void reflow_primary_buffer(vt_term_t *t, int new_cols, int new_rows) {
     while (i < total_in) {
         int logical_len = 0;
         int cur_flat = -1;
+        uint8_t logical_mark = 0;
 
         while (i < total_in) {
             const vt_cell_t *src_cells = NULL;
@@ -2068,10 +2138,12 @@ static void reflow_primary_buffer(vt_term_t *t, int new_cols, int new_rows) {
                 int slot = (t->sb_head - old_sb + i + t->sb_max) % t->sb_max;
                 src_cells = t->sb_lines[slot].cells;
                 wrapped = t->sb_lines[slot].wrapped;
+                logical_mark |= t->sb_lines[slot].mark;
             } else {
                 int pr = i - old_sb;
                 src_cells = t->pri_lines[pr].cells;
                 wrapped = t->pri_lines[pr].wrapped;
+                logical_mark |= t->pri_lines[pr].mark;
                 if (!t->on_alt && pr == t->cur_y) {
                     cur_flat = logical_len + t->cur_x;
                 }
@@ -2111,7 +2183,7 @@ static void reflow_primary_buffer(vt_term_t *t, int new_cols, int new_rows) {
         }
 
         if (eff_len == 0) {
-            if (!reflow_append_line(&out, &out_count, &out_cap, NULL, 0, new_cols, false)) break;
+            if (!reflow_append_line(&out, &out_count, &out_cap, NULL, 0, new_cols, false, logical_mark)) break;
             if (cur_flat >= 0) {
                 new_cur_y = out_count - 1;
                 new_cur_x = 0;
@@ -2129,7 +2201,8 @@ static void reflow_primary_buffer(vt_term_t *t, int new_cols, int new_rows) {
             }
             if (take <= 0) take = 1;
             bool is_wrapped = (pos + take < eff_len);
-            if (!reflow_append_line(&out, &out_count, &out_cap, logical + pos, take, new_cols, is_wrapped)) break;
+            uint8_t row_mark = (pos == 0) ? logical_mark : 0;
+            if (!reflow_append_line(&out, &out_count, &out_cap, logical + pos, take, new_cols, is_wrapped, row_mark)) break;
             if (cur_flat >= pos && cur_flat < pos + take) {
                 new_cur_y = out_count - 1;
                 new_cur_x = cur_flat - pos;
@@ -2264,6 +2337,7 @@ void vt_term_set_scrollback_max(vt_term_t *t, int scrollback_max) {
             new_lines[i] = t->sb_lines[slot];
             t->sb_lines[slot].cells = NULL;
             t->sb_lines[slot].wrapped = false;
+            t->sb_lines[slot].mark = 0;
         }
     }
     free_line_cells(t->sb_lines, t->sb_max);
@@ -2342,6 +2416,7 @@ void vt_term_clear_scrollback(vt_term_t *t) {
             free(t->sb_lines[i].cells);
             t->sb_lines[i].cells = NULL;
             t->sb_lines[i].wrapped = false;
+            t->sb_lines[i].mark = 0;
         }
     }
     t->sb_head = 0;
@@ -2366,6 +2441,87 @@ const vt_cell_t *vt_term_row(const vt_term_t *t, int row, bool *out_wrapped) {
     }
     if (out_wrapped) *out_wrapped = false;
     return NULL;
+}
+
+uint8_t vt_term_row_mark(const vt_term_t *t, int row) {
+    if (row >= 0 && row < t->rows) return t->active[row].mark;
+    if (row < 0 && !t->on_alt && t->sb_lines && t->sb_max > 0) {
+        int idx = t->sb_count + row;
+        if (idx >= 0 && idx < t->sb_count) {
+            int slot = (t->sb_head - t->sb_count + idx + t->sb_max) % t->sb_max;
+            return t->sb_lines[slot].mark;
+        }
+    }
+    return 0;
+}
+
+int vt_term_prev_prompt_offset(const vt_term_t *t, int cur_offset) {
+    if (t->on_alt || t->sb_count <= 0) return -1;
+    int top = -cur_offset;
+    for (int r = top - 1; r >= -t->sb_count; r--) {
+        if (vt_term_row_mark(t, r) & VT_MARK_PROMPT) {
+            int off = -r;
+            if (off < 0) off = 0;
+            if (off > t->sb_count) off = t->sb_count;
+            return off;
+        }
+    }
+    return -1;
+}
+
+int vt_term_next_prompt_offset(const vt_term_t *t, int cur_offset) {
+    if (t->on_alt) return -1;
+    int top = -cur_offset;
+    for (int r = top + 1; r < t->rows; r++) {
+        if (vt_term_row_mark(t, r) & VT_MARK_PROMPT) {
+            int off = -r;
+            if (off < 0) off = 0;
+            if (off > t->sb_count) off = t->sb_count;
+            return off;
+        }
+    }
+    return (cur_offset > 0) ? 0 : -1;
+}
+
+bool vt_term_command_output_range(const vt_term_t *t, int row, int *out_start_row, int *out_end_row) {
+    if (t->on_alt) return false;
+    int min_r = -t->sb_count;
+    int max_r = t->rows - 1;
+    if (row < min_r || row > max_r) return false;
+
+    int start_r = min_r;
+    bool found_start = false;
+    for (int r = row; r >= min_r; r--) {
+        uint8_t m = vt_term_row_mark(t, r);
+        if (m & VT_MARK_OUTPUT) {
+            start_r = (m & (VT_MARK_PROMPT | VT_MARK_CMD)) ? (r + 1) : r;
+            found_start = true;
+            break;
+        }
+        if (m & VT_MARK_PROMPT) {
+            start_r = r + 1;
+            found_start = true;
+            break;
+        }
+    }
+    if (!found_start || start_r > max_r) return false;
+
+    int end_r = max_r;
+    for (int r = start_r; r <= max_r; r++) {
+        uint8_t m = vt_term_row_mark(t, r);
+        if (r > start_r && (m & VT_MARK_PROMPT)) {
+            end_r = r - 1;
+            break;
+        }
+        if (m & VT_MARK_DONE) {
+            end_r = (m & VT_MARK_PROMPT) ? (r - 1) : r;
+            break;
+        }
+    }
+    if (end_r < start_r) return false;
+    if (out_start_row) *out_start_row = start_r;
+    if (out_end_row) *out_end_row = end_r;
+    return true;
 }
 
 bool vt_term_all_dirty(const vt_term_t *t) { return t->all_dirty; }

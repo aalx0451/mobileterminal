@@ -65,3 +65,8 @@
 
 "CLOSE_TAB_TITLE" = "要关闭标签页吗？";
 "CLOSE_TAB_MSG_FMT" = "进程“%@”仍在此标签页中运行。";
+
+"NEW_TAB_PROFILE" = "使用描述文件新建标签页";
+"MENU_SELECT_OUTPUT" = "选择输出";
+"THEME_IMPORTED_FMT" = "已导入主题“%@”";
+"THEME_IMPORT_FAILED" = "无法导入主题";
