@@ -1016,7 +1016,7 @@ static const NSInteger kTabProgressTag = 9103;
         return @{
             @"ok": @YES,
             @"pong": @YES,
-            @"version": @"2.5",
+            @"version": @"2.5.1",
             @"tabs": @([_sessions count]),
             @"configDir": [AppSettings sharedSettings].activeConfigDir,
         };

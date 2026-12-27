@@ -354,7 +354,7 @@ static NSString *TabBarThemeTitle(TabBarThemeMode mode) {
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section {
-    if (section == 3) return @"MobileTerminal 2.5";
+    if (section == 3) return @"MobileTerminal 2.5.1";
     return nil;
 }
 
