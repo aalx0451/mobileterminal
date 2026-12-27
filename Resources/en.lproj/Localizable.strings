@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Allow Clipboard Reading?";
 "CLIP_CONFIRM_MSG" = "Any program running in this terminal, including remote sessions over SSH, will be able to read your clipboard without asking.";
 "CLIP_CONFIRM_ALLOW" = "Allow";
+
+"ROW_EXIT_ACTION" = "When Shell Exits";
+"EXIT_LINE" = "Line";
+"EXIT_BANNER" = "Banner";
+"EXIT_NONE" = "None";
+"EXIT_CLOSE" = "Close";
+
+"CLOSE_TAB_TITLE" = "Close Tab?";
+"CLOSE_TAB_MSG_FMT" = "The process “%@” is still running in this tab.";

@@ -311,7 +311,7 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
     switch (section) {
         case 0: return 4;
         case 1: return 9;
-        case 2: return 1;
+        case 2: return 2;
         case 3: return 1;
         default: return 0;
     }
@@ -320,7 +320,8 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
     if (ip.section == 1 && ip.row == 3) return 68.0f;
     if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone &&
-        ip.section == 1 && (ip.row == 0 || ip.row == 4 || ip.row == 5)) {
+        ((ip.section == 1 && (ip.row == 0 || ip.row == 4 || ip.row == 5)) ||
+         (ip.section == 2 && ip.row == 1))) {
         return 72.0f;
     }
     return 44.0f;
@@ -382,6 +383,8 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
             return;
         }
         s.clipboardReadMode = mode;
+    } else if (sc.tag == 4) {
+        s.exitAction = (ExitAction)idx;
     }
     [self markChanged];
 }
@@ -601,7 +604,15 @@ static UIImage *MakeiOS6RedButtonImage(BOOL pressed) {
             return [self reusableSwitchCellForTableView:tv title:L(@"ROW_PINCH_ZOOM") on:s.pinchToZoom tag:14];
         }
     } else if (ip.section == 2) {
-        return [self reusableValueCellForTableView:tv title:L(@"ROW_USER") detail:s.loginUser];
+        if (ip.row == 0) {
+            return [self reusableValueCellForTableView:tv title:L(@"ROW_USER") detail:s.loginUser];
+        } else {
+            return [self reusableSegmentCellForTableView:tv
+                                              identifier:@"seg_exit"
+                                                   title:L(@"ROW_EXIT_ACTION")
+                                                   items:@[ L(@"EXIT_LINE"), L(@"EXIT_BANNER"), L(@"EXIT_NONE"), L(@"EXIT_CLOSE") ]
+                                                selected:(NSInteger)s.exitAction tag:4 width:268.0f];
+        }
     } else {
         UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"reset"];
         if (!cell) {

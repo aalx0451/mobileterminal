@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Benarkan pembacaan?";
 "CLIP_CONFIRM_MSG" = "Sebarang program dalam terminal ini, termasuk sesi SSH, boleh membaca papan keratan anda tanpa bertanya.";
 "CLIP_CONFIRM_ALLOW" = "Benarkan";
+
+"ROW_EXIT_ACTION" = "Apabila Tamat";
+"EXIT_LINE" = "Baris";
+"EXIT_BANNER" = "Sepanduk";
+"EXIT_NONE" = "Tiada";
+"EXIT_CLOSE" = "Tutup";
+
+"CLOSE_TAB_TITLE" = "Tutup Tab?";
+"CLOSE_TAB_MSG_FMT" = "Proses “%@” masih berjalan dalam tab ini.";

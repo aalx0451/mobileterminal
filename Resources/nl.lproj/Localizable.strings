@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Lezen toestaan?";
 "CLIP_CONFIRM_MSG" = "Elk programma in deze terminal, inclusief SSH-sessies, kan uw klembord zonder te vragen lezen.";
 "CLIP_CONFIRM_ALLOW" = "Sta toe";
+
+"ROW_EXIT_ACTION" = "Bij afsluiten";
+"EXIT_LINE" = "Regel";
+"EXIT_BANNER" = "Banner";
+"EXIT_NONE" = "Geen";
+"EXIT_CLOSE" = "Sluiten";
+
+"CLOSE_TAB_TITLE" = "Tabblad sluiten?";
+"CLOSE_TAB_MSG_FMT" = "Het proces ‘%@’ wordt nog uitgevoerd in dit tabblad.";

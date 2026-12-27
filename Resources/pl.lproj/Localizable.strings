@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Zezwolić na odczyt?";
 "CLIP_CONFIRM_MSG" = "Każdy program w tym terminalu, w tym sesje SSH, będzie mógł odczytywać schowek bez pytania.";
 "CLIP_CONFIRM_ALLOW" = "Zezwól";
+
+"ROW_EXIT_ACTION" = "Po zakończeniu";
+"EXIT_LINE" = "Wiersz";
+"EXIT_BANNER" = "Pasek";
+"EXIT_NONE" = "Brak";
+"EXIT_CLOSE" = "Zamknij";
+
+"CLOSE_TAB_TITLE" = "Zamknąć kartę?";
+"CLOSE_TAB_MSG_FMT" = "Proces „%@” nadal działa na tej karcie.";

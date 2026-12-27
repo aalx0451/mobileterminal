@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "¿Permitir lectura?";
 "CLIP_CONFIRM_MSG" = "Cualquier programa en esta terminal, incluidas las sesiones SSH, podrá leer el portapapeles sin preguntar.";
 "CLIP_CONFIRM_ALLOW" = "Permitir";
+
+"ROW_EXIT_ACTION" = "Al finalizar";
+"EXIT_LINE" = "Línea";
+"EXIT_BANNER" = "Banner";
+"EXIT_NONE" = "Nada";
+"EXIT_CLOSE" = "Cerrar";
+
+"CLOSE_TAB_TITLE" = "¿Cerrar pestaña?";
+"CLOSE_TAB_MSG_FMT" = "El proceso “%@” todavía se está ejecutando en esta pestaña.";

@@ -57,6 +57,7 @@ requestClipboardReadForSelection:(char)selection
 - (void)close;
 - (void)clearUnreadBell;
 - (void)refreshSmartTitle;
+- (NSString *)runningForegroundProcessName;
 - (void)resizeCols:(int)cols rows:(int)rows pixelWidth:(int)pxW pixelHeight:(int)pxH;
 - (void)writeBytes:(const char *)bytes length:(size_t)len;
 - (void)writeString:(NSString *)str;

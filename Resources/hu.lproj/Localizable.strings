@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Engedélyezi az olvasást?";
 "CLIP_CONFIRM_MSG" = "A terminál bármely programja, beleértve az SSH-munkameneteket is, kérdés nélkül olvashatja a vágólapot.";
 "CLIP_CONFIRM_ALLOW" = "Engedélyez";
+
+"ROW_EXIT_ACTION" = "Kilépéskor";
+"EXIT_LINE" = "Sor";
+"EXIT_BANNER" = "Sáv";
+"EXIT_NONE" = "Semmi";
+"EXIT_CLOSE" = "Bezárás";
+
+"CLOSE_TAB_TITLE" = "Bezárja a lapot?";
+"CLOSE_TAB_MSG_FMT" = "A(z) „%@” folyamat még fut ezen a lapon.";

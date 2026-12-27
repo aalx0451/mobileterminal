@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Tillåt läsning?";
 "CLIP_CONFIRM_MSG" = "Alla program i den här terminalen, inklusive SSH-sessioner, kan läsa ditt urklipp utan att fråga.";
 "CLIP_CONFIRM_ALLOW" = "Tillåt";
+
+"ROW_EXIT_ACTION" = "Vid avslut";
+"EXIT_LINE" = "Rad";
+"EXIT_BANNER" = "Banderoll";
+"EXIT_NONE" = "Inget";
+"EXIT_CLOSE" = "Stäng";
+
+"CLOSE_TAB_TITLE" = "Stäng flik?";
+"CLOSE_TAB_MSG_FMT" = "Processen ”%@” körs fortfarande i den här fliken.";

@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Lesen erlauben?";
 "CLIP_CONFIRM_MSG" = "Jedes Programm in diesem Terminal, einschließlich SSH-Sitzungen, kann Ihre Zwischenablage ohne Nachfrage lesen.";
 "CLIP_CONFIRM_ALLOW" = "Erlauben";
+
+"ROW_EXIT_ACTION" = "Beim Beenden";
+"EXIT_LINE" = "Zeile";
+"EXIT_BANNER" = "Banner";
+"EXIT_NONE" = "Keine";
+"EXIT_CLOSE" = "Schließen";
+
+"CLOSE_TAB_TITLE" = "Tab schließen?";
+"CLOSE_TAB_MSG_FMT" = "Der Prozess „%@“ läuft noch in diesem Tab.";

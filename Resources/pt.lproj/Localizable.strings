@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Permitir leitura?";
 "CLIP_CONFIRM_MSG" = "Qualquer programa neste terminal, incluindo sessões SSH, poderá ler a área de transferência sem pedir.";
 "CLIP_CONFIRM_ALLOW" = "Permitir";
+
+"ROW_EXIT_ACTION" = "Ao terminar";
+"EXIT_LINE" = "Linha";
+"EXIT_BANNER" = "Faixa";
+"EXIT_NONE" = "Nada";
+"EXIT_CLOSE" = "Fechar";
+
+"CLOSE_TAB_TITLE" = "Fechar separador?";
+"CLOSE_TAB_MSG_FMT" = "O processo “%@” ainda está em execução neste separador.";

@@ -22,6 +22,13 @@ typedef NS_ENUM(NSInteger, ClipboardReadMode) {
     ClipboardReadDeny = 2,
 };
 
+typedef NS_ENUM(NSInteger, ExitAction) {
+    ExitActionLine = 0,
+    ExitActionBanner = 1,
+    ExitActionNone = 2,
+    ExitActionClose = 3,
+};
+
 @interface AppSettings : NSObject
 
 @property (nonatomic, copy) NSString *fontName;
@@ -35,6 +42,7 @@ typedef NS_ENUM(NSInteger, ClipboardReadMode) {
 @property (nonatomic, assign) NSInteger scrollbackLines;
 @property (nonatomic, assign) BellMode bellMode;
 @property (nonatomic, assign) ClipboardReadMode clipboardReadMode;
+@property (nonatomic, assign) ExitAction exitAction;
 @property (nonatomic, assign) BOOL showTabBar;
 @property (nonatomic, assign) BOOL showExtraKeys;
 @property (nonatomic, assign) BOOL pinchToZoom;

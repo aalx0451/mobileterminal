@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Povolit čtení schránky?";
 "CLIP_CONFIRM_MSG" = "Jakýkoli program v tomto terminálu, včetně relací SSH, bude moci číst schránku bez dotazu.";
 "CLIP_CONFIRM_ALLOW" = "Povolit";
+
+"ROW_EXIT_ACTION" = "Po ukončení";
+"EXIT_LINE" = "Řádek";
+"EXIT_BANNER" = "Pruh";
+"EXIT_NONE" = "Nic";
+"EXIT_CLOSE" = "Zavřít";
+
+"CLOSE_TAB_TITLE" = "Zavřít panel?";
+"CLOSE_TAB_MSG_FMT" = "V tomto panelu stále běží proces „%@“.";

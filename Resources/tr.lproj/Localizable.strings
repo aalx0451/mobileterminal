@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Pano okunmasına izin verilsin mi?";
 "CLIP_CONFIRM_MSG" = "SSH oturumları dahil bu terminaldeki herhangi bir program sormadan panonuzu okuyabilir.";
 "CLIP_CONFIRM_ALLOW" = "İzin Ver";
+
+"ROW_EXIT_ACTION" = "Çıkışta";
+"EXIT_LINE" = "Satır";
+"EXIT_BANNER" = "Şerit";
+"EXIT_NONE" = "Yok";
+"EXIT_CLOSE" = "Kapat";
+
+"CLOSE_TAB_TITLE" = "Sekme Kapatılsın mı?";
+"CLOSE_TAB_MSG_FMT" = "Bu sekmede “%@” işlemi hâlâ çalışıyor.";

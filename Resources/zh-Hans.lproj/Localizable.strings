@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "允许读取剪贴板？";
 "CLIP_CONFIRM_MSG" = "此终端中的任何程序（包括 SSH 远程会话）都将能够直接读取您的剪贴板。";
 "CLIP_CONFIRM_ALLOW" = "允许";
+
+"ROW_EXIT_ACTION" = "退出时";
+"EXIT_LINE" = "文本行";
+"EXIT_BANNER" = "横幅";
+"EXIT_NONE" = "无";
+"EXIT_CLOSE" = "关闭";
+
+"CLOSE_TAB_TITLE" = "要关闭标签页吗？";
+"CLOSE_TAB_MSG_FMT" = "进程“%@”仍在此标签页中运行。";

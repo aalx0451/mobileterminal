@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Cho phép đọc?";
 "CLIP_CONFIRM_MSG" = "Mọi chương trình trong thiết bị đầu cuối này, kể cả phiên SSH, sẽ có thể đọc bảng nhớ tạm mà không hỏi.";
 "CLIP_CONFIRM_ALLOW" = "Cho phép";
+
+"ROW_EXIT_ACTION" = "Khi kết thúc";
+"EXIT_LINE" = "Dòng";
+"EXIT_BANNER" = "Biểu ngữ";
+"EXIT_NONE" = "Không";
+"EXIT_CLOSE" = "Đóng";
+
+"CLOSE_TAB_TITLE" = "Đóng thẻ?";
+"CLOSE_TAB_MSG_FMT" = "Tiến trình “%@” vẫn đang chạy trong thẻ này.";

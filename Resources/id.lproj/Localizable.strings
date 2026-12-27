@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Izinkan pembacaan?";
 "CLIP_CONFIRM_MSG" = "Semua program di terminal ini, termasuk sesi SSH, dapat membaca papan klip Anda tanpa meminta izin.";
 "CLIP_CONFIRM_ALLOW" = "Izinkan";
+
+"ROW_EXIT_ACTION" = "Saat Selesai";
+"EXIT_LINE" = "Baris";
+"EXIT_BANNER" = "Spanduk";
+"EXIT_NONE" = "Tidak Ada";
+"EXIT_CLOSE" = "Tutup";
+
+"CLOSE_TAB_TITLE" = "Tutup Tab?";
+"CLOSE_TAB_MSG_FMT" = "Proses “%@” masih berjalan di tab ini.";

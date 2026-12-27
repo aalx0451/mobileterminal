@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "클립보드 읽기를 허용하시겠습니까?";
 "CLIP_CONFIRM_MSG" = "SSH 세션을 포함하여 이 터미널의 모든 프로그램이 확인 없이 클립보드를 읽을 수 있습니다.";
 "CLIP_CONFIRM_ALLOW" = "허용";
+
+"ROW_EXIT_ACTION" = "종료 시";
+"EXIT_LINE" = "줄";
+"EXIT_BANNER" = "배너";
+"EXIT_NONE" = "없음";
+"EXIT_CLOSE" = "닫기";
+
+"CLOSE_TAB_TITLE" = "탭을 닫으시겠습니까?";
+"CLOSE_TAB_MSG_FMT" = "이 탭에서 ‘%@’ 프로세스가 아직 실행 중입니다.";

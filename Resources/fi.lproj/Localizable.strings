@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Sallitaanko luku?";
 "CLIP_CONFIRM_MSG" = "Mikä tahansa tämän päätteen ohjelma, mukaan lukien SSH-istunnot, voi lukea leikepöytää kysymättä.";
 "CLIP_CONFIRM_ALLOW" = "Salli";
+
+"ROW_EXIT_ACTION" = "Lopetettaessa";
+"EXIT_LINE" = "Rivi";
+"EXIT_BANNER" = "Palkki";
+"EXIT_NONE" = "Ei mitään";
+"EXIT_CLOSE" = "Sulje";
+
+"CLOSE_TAB_TITLE" = "Suljetaanko välilehti?";
+"CLOSE_TAB_MSG_FMT" = "Prosessi ”%@” on yhä käynnissä tällä välilehdellä.";

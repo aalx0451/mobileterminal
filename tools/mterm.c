@@ -159,9 +159,10 @@ static void usage(void) {
          "Commands:\n"
          "  ping                              Check connection to MobileTerminal\n"
          "  list | ls                         List open tabs\n"
-         "  open [--cmd C] [--title T] [--cwd D]\n"
+         "  open [--cmd C] [--title T] [--cwd D] [--theme N]\n"
          "                                    Open a new tab\n"
          "  man [section] <page>              Open man page in a new tab\n"
+         "  clear [--tab ID]                  Clear tab scrollback buffer\n"
          "  close [tab-id]                    Close tab (default: current)\n"
          "  focus <tab-id>                    Switch to tab\n"
          "  title [--tab ID] <text>           Set tab title (empty resets auto title)\n"
@@ -196,17 +197,25 @@ int main(int argc, char **argv) {
     } else if (strcmp(cmd, "list") == 0 || strcmp(cmd, "ls") == 0) {
         sb_puts(&b, "{\"cmd\":\"list\"}");
     } else if (strcmp(cmd, "open") == 0) {
-        const char *ocmd = NULL, *title = NULL, *cwd = NULL;
+        const char *ocmd = NULL, *title = NULL, *cwd = NULL, *theme = NULL;
         for (int i = 2; i < argc; i++) {
             if (strcmp(argv[i], "--cmd") == 0 && i + 1 < argc) ocmd = argv[++i];
             else if (strcmp(argv[i], "--title") == 0 && i + 1 < argc) title = argv[++i];
             else if (strcmp(argv[i], "--cwd") == 0 && i + 1 < argc) cwd = argv[++i];
+            else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) theme = argv[++i];
         }
         sb_puts(&b, "{\"cmd\":\"open\"");
         if (ocmd)  { sb_puts(&b, ",\"command\":"); sb_json_str(&b, ocmd); }
         if (title) { sb_puts(&b, ",\"title\":"); sb_json_str(&b, title); }
         if (cwd)   { sb_puts(&b, ",\"cwd\":"); sb_json_str(&b, cwd); }
+        if (theme) { sb_puts(&b, ",\"theme\":"); sb_json_str(&b, theme); }
         sb_putc(&b, '}');
+    } else if (strcmp(cmd, "clear") == 0) {
+        int id = current_tab_id();
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--tab") == 0 && i + 1 < argc) id = atoi(argv[++i]);
+        }
+        sb_puts(&b, "{\"cmd\":\"clear\",\"tab\":"); sb_put_int(&b, id); sb_putc(&b, '}');
     } else if (strcmp(cmd, "man") == 0 && argc >= 3) {
         const char *sec = (argc >= 4) ? argv[2] : NULL;
         const char *page = (argc >= 4) ? argv[3] : argv[2];

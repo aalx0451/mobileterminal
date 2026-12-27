@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Autoriser la lecture ?";
 "CLIP_CONFIRM_MSG" = "Tout programme exécuté dans ce terminal, y compris via SSH, pourra lire votre presse-papiers sans demander.";
 "CLIP_CONFIRM_ALLOW" = "Autoriser";
+
+"ROW_EXIT_ACTION" = "À la fermeture";
+"EXIT_LINE" = "Ligne";
+"EXIT_BANNER" = "Bannière";
+"EXIT_NONE" = "Rien";
+"EXIT_CLOSE" = "Fermer";
+
+"CLOSE_TAB_TITLE" = "Fermer l’onglet ?";
+"CLOSE_TAB_MSG_FMT" = "Le processus « %@ » est encore en cours d’exécution dans cet onglet.";

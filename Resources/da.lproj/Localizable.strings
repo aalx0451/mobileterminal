@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Tillad læsning?";
 "CLIP_CONFIRM_MSG" = "Alle programmer i denne terminal, inklusive SSH-sessioner, kan læse din udklipsholder uden at spørge.";
 "CLIP_CONFIRM_ALLOW" = "Tillad";
+
+"ROW_EXIT_ACTION" = "Ved afslutning";
+"EXIT_LINE" = "Linje";
+"EXIT_BANNER" = "Banner";
+"EXIT_NONE" = "Intet";
+"EXIT_CLOSE" = "Luk";
+
+"CLOSE_TAB_TITLE" = "Luk fane?";
+"CLOSE_TAB_MSG_FMT" = "Processen “%@” kører stadig i denne fane.";

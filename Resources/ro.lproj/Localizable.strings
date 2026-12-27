@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Permiteți citirea?";
 "CLIP_CONFIRM_MSG" = "Orice program din acest terminal, inclusiv sesiunile SSH, va putea citi clipboardul fără a întreba.";
 "CLIP_CONFIRM_ALLOW" = "Permite";
+
+"ROW_EXIT_ACTION" = "La închidere";
+"EXIT_LINE" = "Linie";
+"EXIT_BANNER" = "Banda";
+"EXIT_NONE" = "Nimic";
+"EXIT_CLOSE" = "Închide";
+
+"CLOSE_TAB_TITLE" = "Închideți fila?";
+"CLOSE_TAB_MSG_FMT" = "Procesul „%@” încă rulează în această filă.";

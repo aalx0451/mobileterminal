@@ -506,6 +506,18 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
     _hasUnreadBell = NO;
 }
 
+- (NSString *)runningForegroundProcessName {
+    if (_hasExited || !_running || _directArgv != nil) return nil;
+    NSString *fg = nil;
+    if (_masterFd >= 0) {
+        pid_t pg = tcgetpgrp(_masterFd);
+        if (pg > 0) fg = LookupProcessName(pg);
+    }
+    if (!fg) fg = _fgProcess;
+    if (!fg || [fg length] == 0 || IsShellName(fg)) return nil;
+    return fg;
+}
+
 - (void)start {
     if (_running) return;
     _closed = NO;
@@ -753,11 +765,6 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
             os_feed(&osFilter, _vt, NULL, 0, YES);
             vt_term_unlock(_vt);
         }
-        if (_scrollToTopOnExit) {
-            vt_term_lock(_vt);
-            vt_term_set_scrollback_offset(_vt, vt_term_scrollback_count(_vt));
-            vt_term_unlock(_vt);
-        }
 
         int exitStatus = 0;
         pid_t pid = _pid;
@@ -786,6 +793,26 @@ static void os_feed(OverstrikeFilter *f, vt_term_t *vt, const unsigned char *in,
         if (!_closed) {
             _hasExited = YES;
             _exitStatus = exitStatus;
+            ExitAction act = [AppSettings sharedSettings].exitAction;
+            if (act == ExitActionClose && _scrollToTopOnExit) {
+                act = ExitActionLine;
+            }
+            vt_term_lock(_vt);
+            if (act == ExitActionLine) {
+                NSString *exitMsg = (exitStatus != 0)
+                    ? [NSString stringWithFormat:NSLocalizedString(@"PROC_EXITED_FMT", nil), exitStatus]
+                    : NSLocalizedString(@"PROC_COMPLETED", nil);
+                NSString *line = [NSString stringWithFormat:@"\r\n\x1b[0m\x1b[?25l%@\r\n", exitMsg];
+                const char *utf8 = [line UTF8String];
+                if (utf8) vt_term_feed(_vt, utf8, strlen(utf8));
+            } else if (act == ExitActionNone) {
+                static const char hideCur[] = "\x1b[?25l";
+                vt_term_feed(_vt, hideCur, sizeof(hideCur) - 1);
+            }
+            if (_scrollToTopOnExit) {
+                vt_term_set_scrollback_offset(_vt, vt_term_scrollback_count(_vt));
+            }
+            vt_term_unlock(_vt);
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (self->_closed) return;
                 [self scheduleRedraw];

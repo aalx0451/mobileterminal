@@ -677,7 +677,8 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
 }
 
 - (void)updateExitBanner {
-    if (_session && _session.hasExited) {
+    BOOL show = (_session && _session.hasExited && [AppSettings sharedSettings].exitAction == ExitActionBanner);
+    if (show) {
         [self layoutExitBanner];
         if (_session.exitStatus != 0) {
             _exitLabel.text = [NSString stringWithFormat:NSLocalizedString(@"PROC_EXITED_FMT", nil), _session.exitStatus];
@@ -1017,11 +1018,21 @@ static CGColorRef CreateCGColorRGB(CGColorSpaceRef cs, uint32_t rgb, CGFloat alp
     CGPoint pt = [gr locationInView:self];
     int col = 0, row = 0;
     if (mm == VT_MOUSE_NONE) {
-        vt_term_unlock(_session.vt);
-        [self pointToCell:pt outCol:&col outRow:&row];
-        vt_term_lock(_session.vt);
-        const vt_cell_t *line = vt_term_row(_session.vt, row - off, NULL);
-        if (line) linkId = line[col].link_id;
+        int cols = vt_term_cols(_session.vt);
+        int rows = vt_term_rows(_session.vt);
+        BOOL inGrid = (pt.x >= _leftPad && pt.x < _leftPad + cols * _cellW &&
+                       pt.y >= _topPad && pt.y < _topPad + rows * _cellH);
+        if (inGrid) {
+            col = (int)floorf((pt.x - _leftPad) / _cellW);
+            row = (int)floorf((pt.y - _topPad) / _cellH);
+            const vt_cell_t *line = vt_term_row(_session.vt, row - off, NULL);
+            if (line) {
+                linkId = line[col].link_id;
+                if (linkId == 0 && col > 0 && (line[col].attrs & VT_ATTR_WIDE_CONT)) {
+                    linkId = line[col - 1].link_id;
+                }
+            }
+        }
     }
     vt_term_unlock(_session.vt);
     if (mm != VT_MOUSE_NONE) {

@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Dopustiti čitanje?";
 "CLIP_CONFIRM_MSG" = "Bilo koji program u ovom terminalu, uključujući SSH sesije, moći će čitati međuspremnik bez pitanja.";
 "CLIP_CONFIRM_ALLOW" = "Dopusti";
+
+"ROW_EXIT_ACTION" = "Pri završetku";
+"EXIT_LINE" = "Redak";
+"EXIT_BANNER" = "Traka";
+"EXIT_NONE" = "Ništa";
+"EXIT_CLOSE" = "Zatvori";
+
+"CLOSE_TAB_TITLE" = "Zatvoriti karticu?";
+"CLOSE_TAB_MSG_FMT" = "Proces „%@” se još uvijek izvodi na ovoj kartici.";

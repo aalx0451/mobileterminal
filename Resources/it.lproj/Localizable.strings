@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Consentire la lettura?";
 "CLIP_CONFIRM_MSG" = "Qualsiasi programma in questo terminale, incluse le sessioni SSH, potrà leggere gli appunti senza chiedere.";
 "CLIP_CONFIRM_ALLOW" = "Consenti";
+
+"ROW_EXIT_ACTION" = "Alla chiusura";
+"EXIT_LINE" = "Riga";
+"EXIT_BANNER" = "Banner";
+"EXIT_NONE" = "Nessuno";
+"EXIT_CLOSE" = "Chiudi";
+
+"CLOSE_TAB_TITLE" = "Chiudere il pannello?";
+"CLOSE_TAB_MSG_FMT" = "Il processo “%@” è ancora in esecuzione in questo pannello.";

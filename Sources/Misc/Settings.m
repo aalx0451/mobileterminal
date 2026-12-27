@@ -216,6 +216,7 @@ static NSArray *gCachedMonoFonts = nil;
     _scrollbackLines = 5000;
     _bellMode = BellModeSound;
     _clipboardReadMode = ClipboardReadAsk;
+    _exitAction = ExitActionLine;
     _showTabBar = YES;
     _showExtraKeys = YES;
     _pinchToZoom = YES;
@@ -252,6 +253,8 @@ static NSArray *gCachedMonoFonts = nil;
                 _bellMode = (BellMode)[v integerValue];
             if ((v = d[@"clipboardReadMode"]) && [v respondsToSelector:@selector(integerValue)])
                 _clipboardReadMode = (ClipboardReadMode)[v integerValue];
+            if ((v = d[@"exitAction"]) && [v respondsToSelector:@selector(integerValue)])
+                _exitAction = (ExitAction)[v integerValue];
             if ((v = d[@"showTabBar"]) && [v respondsToSelector:@selector(boolValue)])
                 _showTabBar = [v boolValue];
             if ((v = d[@"showExtraKeys"]) && [v respondsToSelector:@selector(boolValue)])
@@ -270,6 +273,7 @@ static NSArray *gCachedMonoFonts = nil;
     if (_cursorStyle < 0 || _cursorStyle > 2) _cursorStyle = 0;
     if (_bellMode < 0 || _bellMode > 3) _bellMode = BellModeSound;
     if (_clipboardReadMode < 0 || _clipboardReadMode > 2) _clipboardReadMode = ClipboardReadAsk;
+    if (_exitAction < 0 || _exitAction > 3) _exitAction = ExitActionLine;
 
     NSInteger idx = [TerminalTheme indexOfThemeNamed:_themeName];
     if (idx < 0) {
@@ -335,6 +339,7 @@ static NSArray *gCachedMonoFonts = nil;
         @"scrollbackLines": @(_scrollbackLines),
         @"bellMode": @((NSInteger)_bellMode),
         @"clipboardReadMode": @((NSInteger)_clipboardReadMode),
+        @"exitAction": @((NSInteger)_exitAction),
         @"showTabBar": @(_showTabBar),
         @"showExtraKeys": @(_showExtraKeys),
         @"pinchToZoom": @(_pinchToZoom),

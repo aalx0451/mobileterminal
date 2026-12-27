@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Voleu permetre la lectura?";
 "CLIP_CONFIRM_MSG" = "Qualsevol programa d'aquest terminal, incloses les sessions SSH, podrà llegir el porta-retalls sense demanar-ho.";
 "CLIP_CONFIRM_ALLOW" = "Permet";
+
+"ROW_EXIT_ACTION" = "En acabar";
+"EXIT_LINE" = "Línia";
+"EXIT_BANNER" = "Bàner";
+"EXIT_NONE" = "Res";
+"EXIT_CLOSE" = "Tanca";
+
+"CLOSE_TAB_TITLE" = "Vols tancar la pestanya?";
+"CLOSE_TAB_MSG_FMT" = "El procés «%@» encara s'està executant en aquesta pestanya.";

@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "読み取りを許可しますか？";
 "CLIP_CONFIRM_MSG" = "SSH経由のリモートセッションを含む、このターミナル上のすべてのプログラムが確認なしでクリップボードを読み取れるようになります。";
 "CLIP_CONFIRM_ALLOW" = "許可";
+
+"ROW_EXIT_ACTION" = "終了時";
+"EXIT_LINE" = "行";
+"EXIT_BANNER" = "バナー";
+"EXIT_NONE" = "なし";
+"EXIT_CLOSE" = "閉じる";
+
+"CLOSE_TAB_TITLE" = "タブを閉じますか？";
+"CLOSE_TAB_MSG_FMT" = "このタブではプロセス“%@”がまだ実行中です。";

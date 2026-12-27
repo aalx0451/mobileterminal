@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "לאפשר קריאה מהלוח?";
 "CLIP_CONFIRM_MSG" = "כל תוכנית במסוף זה, כולל הפעלות SSH, תוכל לקרוא את הלוח ללא בקשה.";
 "CLIP_CONFIRM_ALLOW" = "אפשר";
+
+"ROW_EXIT_ACTION" = "ביציאה";
+"EXIT_LINE" = "שורה";
+"EXIT_BANNER" = "באנר";
+"EXIT_NONE" = "ללא";
+"EXIT_CLOSE" = "סגור";
+
+"CLOSE_TAB_TITLE" = "לסגור כרטיסייה?";
+"CLOSE_TAB_MSG_FMT" = "התהליך ״%@״ עדיין פועל בכרטיסייה זו.";

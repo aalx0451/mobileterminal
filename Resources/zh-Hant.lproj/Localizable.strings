@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "允許讀取剪貼簿？";
 "CLIP_CONFIRM_MSG" = "此終端機中的任何程式（包括 SSH 遠端工作階段）都將能夠直接讀取您的剪貼簿。";
 "CLIP_CONFIRM_ALLOW" = "允許";
+
+"ROW_EXIT_ACTION" = "結束時";
+"EXIT_LINE" = "文字行";
+"EXIT_BANNER" = "橫幅";
+"EXIT_NONE" = "無";
+"EXIT_CLOSE" = "關閉";
+
+"CLOSE_TAB_TITLE" = "要關閉標籤頁嗎？";
+"CLOSE_TAB_MSG_FMT" = "程序「%@」仍在此標籤頁中執行。";

@@ -25,6 +25,7 @@ static const NSInteger kTabBgLayerTag = 9102;
 
     NSMutableArray *_pendingClipDecisions;
     BOOL _clipAlertVisible;
+    int _pendingCloseTabId;
 
     SkeuoBarView *_tabBar;
     UIScrollView *_tabScroll;
@@ -774,9 +775,22 @@ static const NSInteger kTabBgLayerTag = 9102;
     int tid = (int)btn.tag;
     dispatch_async(dispatch_get_main_queue(), ^{
         NSInteger idx = [self indexOfSessionWithTabId:tid];
-        if (idx != NSNotFound) {
-            [self closeSessionAtIndex:idx];
+        if (idx == NSNotFound) return;
+        TerminalSession *sess = [self->_sessions objectAtIndex:(NSUInteger)idx];
+        NSString *proc = [sess runningForegroundProcessName];
+        if (proc) {
+            self->_pendingCloseTabId = tid;
+            UIAlertView *av = [[UIAlertView alloc]
+                initWithTitle:NSLocalizedString(@"CLOSE_TAB_TITLE", nil)
+                      message:[NSString stringWithFormat:NSLocalizedString(@"CLOSE_TAB_MSG_FMT", nil), proc]
+                     delegate:self
+            cancelButtonTitle:NSLocalizedString(@"CANCEL", nil)
+            otherButtonTitles:NSLocalizedString(@"EXIT_CLOSE", nil), nil];
+            av.tag = 400;
+            [av show];
+            return;
         }
+        [self closeSessionAtIndex:idx];
     });
 }
 
@@ -895,10 +909,35 @@ static const NSInteger kTabBgLayerTag = 9102;
         NSString *ocmd = [[req objectForKey:@"command"] isKindOfClass:[NSString class]] ? [req objectForKey:@"command"] : nil;
         NSString *title = [[req objectForKey:@"title"] isKindOfClass:[NSString class]] ? [req objectForKey:@"title"] : nil;
         NSString *cwd = [[req objectForKey:@"cwd"] isKindOfClass:[NSString class]] ? [req objectForKey:@"cwd"] : nil;
+        NSString *themeReq = [[req objectForKey:@"theme"] isKindOfClass:[NSString class]] ? [req objectForKey:@"theme"] : nil;
+        NSString *themeCanonical = nil;
+        if ([themeReq length] > 0) {
+            NSInteger tIdx = [TerminalTheme indexOfThemeNamed:themeReq];
+            if (tIdx < 0) return @{ @"ok": @NO, @"error": @"theme not found" };
+            themeCanonical = [TerminalTheme themeAtIndex:tIdx].name;
+        }
         int c = 80, r = 24;
         [_terminalView estimatedCols:&c rows:&r];
-        TerminalSession *s = [self addSessionWithCommand:ocmd cwd:cwd title:title cols:c rows:r skipLayout:NO];
+        TerminalSession *s = [self addSessionWithCommand:ocmd cwd:cwd title:title cols:c rows:r skipLayout:YES];
+        if (themeCanonical) s.themeName = themeCanonical;
+        _terminalView.session = s;
+        [self layoutContent];
+        [self rebuildTabButtons];
         return @{ @"ok": @YES, @"id": @(s.tabId) };
+    }
+
+    if ([cmd isEqualToString:@"clear"]) {
+        int tid = [req objectForKey:@"tab"] ? [[req objectForKey:@"tab"] intValue] : -1;
+        TerminalSession *s = [self sessionWithTabId:tid];
+        if (!s) return @{ @"ok": @NO, @"error": @"tab not found" };
+        vt_term_lock(s.vt);
+        vt_term_clear_scrollback(s.vt);
+        vt_term_set_scrollback_offset(s.vt, 0);
+        vt_term_unlock(s.vt);
+        if (s == _terminalView.session) {
+            [_terminalView refreshDisplay];
+        }
+        return @{ @"ok": @YES };
     }
 
     if ([cmd isEqualToString:@"man"]) {
@@ -1074,6 +1113,13 @@ static const NSInteger kTabBgLayerTag = 9102;
 }
 
 - (void)terminalSessionDidExit:(TerminalSession *)session status:(int)status {
+    if ([AppSettings sharedSettings].exitAction == ExitActionClose && !session.scrollToTopOnExit) {
+        NSUInteger idx = [_sessions indexOfObject:session];
+        if (idx != NSNotFound) {
+            [self closeSessionAtIndex:(NSInteger)idx];
+            return;
+        }
+    }
     [self rebuildTabButtons];
     if (session == _terminalView.session) {
         [_terminalView refreshDisplay];
@@ -1153,6 +1199,13 @@ requestClipboardReadForSelection:(char)selection
                 decision(NO);
             }
             [self presentNextClipboardPromptIfNeeded];
+        }
+    } else if (av.tag == 400) {
+        int tid = _pendingCloseTabId;
+        _pendingCloseTabId = 0;
+        if (idx == 1 && tid > 0) {
+            NSInteger sidx = [self indexOfSessionWithTabId:tid];
+            if (sidx != NSNotFound) [self closeSessionAtIndex:sidx];
         }
     }
 }

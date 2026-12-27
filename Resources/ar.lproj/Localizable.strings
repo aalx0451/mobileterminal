@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "السماح بقراءة الحافظة؟";
 "CLIP_CONFIRM_MSG" = "سيتمكن أي برنامج في هذه الوحدة الطرفية، بما في ذلك جلسات SSH، من قراءة الحافظة دون إذن.";
 "CLIP_CONFIRM_ALLOW" = "سماح";
+
+"ROW_EXIT_ACTION" = "عند الإنهاء";
+"EXIT_LINE" = "سطر";
+"EXIT_BANNER" = "شريط";
+"EXIT_NONE" = "بلا";
+"EXIT_CLOSE" = "إغلاق";
+
+"CLOSE_TAB_TITLE" = "هل تريد إغلاق علامة التبويب؟";
+"CLOSE_TAB_MSG_FMT" = "لا تزال العملية «%@» قيد التشغيل في علامة التبويب هذه.";

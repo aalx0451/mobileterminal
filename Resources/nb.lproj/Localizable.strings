@@ -56,3 +56,12 @@
 "CLIP_CONFIRM_TITLE" = "Tillat lesing?";
 "CLIP_CONFIRM_MSG" = "Alle programmer i denne terminalen, inkludert SSH-økter, vil kunne lese utklippstavlen uten å spørre.";
 "CLIP_CONFIRM_ALLOW" = "Tillat";
+
+"ROW_EXIT_ACTION" = "Ved avslutning";
+"EXIT_LINE" = "Linje";
+"EXIT_BANNER" = "Banner";
+"EXIT_NONE" = "Ingen";
+"EXIT_CLOSE" = "Lukk";
+
+"CLOSE_TAB_TITLE" = "Lukk fane?";
+"CLOSE_TAB_MSG_FMT" = "Prosessen «%@» kjører fortsatt i denne fanen.";
